@@ -34,6 +34,15 @@ export interface NotificationItemDto {
   createdDate: string;
 }
 
+/** Trade notifications point to the transaction, even when ActionUrl contains a PDF. */
+export function getNotificationDestination(notification: NotificationItemDto): string | null {
+  const referenceType = notification.referenceType?.toLowerCase();
+  if (notification.referenceId && (referenceType === "tradetransaction" || referenceType === "trade")) {
+    return `/trades/${encodeURIComponent(notification.referenceId)}`;
+  }
+  return notification.actionUrl || null;
+}
+
 export interface GetNotificationsParams extends BaseQueryFilter<NotificationSortBy> {
   isRead?: boolean;
 }

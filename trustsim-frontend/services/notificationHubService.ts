@@ -89,6 +89,10 @@ class NotificationHubService {
               title: raw.title || raw.Title || "Thông báo mới",
               content: raw.content || raw.Content || "",
               actionUrl: raw.actionUrl || raw.ActionUrl || null,
+              notificationType: raw.notificationType ?? raw.NotificationType,
+              referenceType: raw.referenceType ?? raw.ReferenceType ?? null,
+              referenceId: raw.referenceId ?? raw.ReferenceId ?? null,
+              metadataJson: raw.metadataJson ?? raw.MetadataJson ?? null,
               isRead: Boolean(raw.isRead ?? raw.IsRead ?? false),
               createdDate: raw.createdDate || raw.CreatedDate || new Date().toISOString(),
             };

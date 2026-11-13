@@ -14,6 +14,7 @@ import {
   getUnreadNotificationCount,
   markNotificationAsRead,
   getNotificationVisualMeta,
+  getNotificationDestination,
   type NotificationItemDto,
 } from "@/services/notificationService";
 import { notificationHubService } from "@/services/notificationHubService";
@@ -931,12 +932,12 @@ export function NotificationDropdown() {
                   </div>
                 );
 
-                if (n.actionUrl) {
+                const destination = getNotificationDestination(n);
+                if (destination) {
                   return (
                     <Link
                       key={n.id}
-                      href={n.actionUrl}
-                      onClick={() => handleItemClick(n)}
+                      href={destination}
                       className="block text-inherit no-underline"
                     >
                       {ItemContent}

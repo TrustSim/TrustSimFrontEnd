@@ -11,6 +11,7 @@ import {
   getUnreadNotificationCount,
   markNotificationAsRead,
   getNotificationVisualMeta,
+  getNotificationDestination,
   NotificationItemDto,
 } from "@/services/notificationService";
 import { notificationHubService } from "@/services/notificationHubService";
@@ -185,6 +186,7 @@ export default function NotificationsPage() {
   // Mark Single Read
   const handleMarkSingleRead = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    if (notifications.find((item) => item.id === id)?.isRead) return;
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
     );
@@ -503,9 +505,9 @@ export default function NotificationsPage() {
                               </button>
                             )}
 
-                            {n.actionUrl && (
+                            {getNotificationDestination(n) && (
                               <Link
-                                href={n.actionUrl}
+                                href={getNotificationDestination(n)!}
                                 onClick={() => handleMarkSingleRead(n.id)}
                                 className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-b from-[#0B2A6B] to-[#001743] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-transform hover:-translate-y-0.5"
                               >
