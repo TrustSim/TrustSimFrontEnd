@@ -65,7 +65,7 @@ const MONEY_FORMATTER = new Intl.NumberFormat("vi-VN", {
 const STAGES = [
   { key: "escrow", label: "Ký quỹ", detail: "Giữ tiền bảo chứng", icon: WalletCards },
   { key: "contract", label: "Ký bằng OTP", detail: "Hai bên xác nhận", icon: FileSignature },
-  { key: "carrier", label: "Nộp bằng chứng", detail: "Biên nhận nhà mạng", icon: Smartphone },
+  { key: "carrier", label: "Chuyển nhượng SIM", detail: "Sang tên tại nhà mạng", icon: Smartphone },
   { key: "acceptance", label: "Xác nhận & giải ngân", detail: "Kiểm tra SIM, tất toán", icon: FileCheck2 },
 ] as const;
 

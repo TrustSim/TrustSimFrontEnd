@@ -162,13 +162,11 @@ export const tradeService = {
     tradeId: string,
     document: "winning-notice" | "contract" | "liquidation"
   ): Promise<Blob> {
-    const path =
-      document === "winning-notice"
-        ? `/api/Contracts/${tradeId}/winning-notice`
-        : document === "liquidation"
-          ? `/api/Contracts/${tradeId}/liquidation/download`
-          : `/api/Contracts/${tradeId}/download`;
-    const response = await apiClient.get(path, { responseType: "blob" });
+    const path = `/api/trade-documents/${encodeURIComponent(tradeId)}/${document}`;
+    const response = await apiClient.get(
+      `${window.location.origin}${path}`,
+      { responseType: "blob" }
+    );
     return response.data;
   },
 

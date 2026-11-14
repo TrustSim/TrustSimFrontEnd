@@ -55,7 +55,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const isExcludedRoute = pathname?.startsWith("/admin");
+  const isExcludedRoute = pathname?.startsWith("/admin") || /^\/trades\/[^/]+\/documents\/[^/]+$/.test(pathname || "");
 
   if (isExcludedRoute) {
     return <>{children}</>;
