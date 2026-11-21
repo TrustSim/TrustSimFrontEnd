@@ -1,9 +1,6 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import Link from "next/link";
-import Navbar from "@/components/layout/Navbar";
-import Footer from "@/components/layout/Footer";
 import SimAuctionCard, { SimAuctionCardData } from "@/components/ui/SimAuctionCard";
 import { AuctionGuideModal } from "@/components/auction/AuctionGuide";
 import { auctionService, AuctionDto } from "@/services/auctionService";
@@ -22,19 +19,14 @@ import {
   RotateCcw,
   ChevronDown,
   Check,
-  Shield,
-  TrendingUp,
-  TrendingDown,
-  Users,
-  Sparkles,
   HelpCircle,
-  Clock,
   Layers,
 } from "lucide-react";
 
 /* ─── Types ──────────────────────────────────────────────── */
 type StatusTab = "all" | "live" | "upcoming" | "ended";
 type TypeFilter = "all" | "english" | "dutch";
+type DropdownKey = "carrier" | "price" | "category" | "type" | "sort" | null;
 
 /* ─── Helpers ────────────────────────────────────────────── */
 function formatCarrier(rawCarrier?: string): string {
@@ -47,44 +39,60 @@ function formatCarrier(rawCarrier?: string): string {
   return rawCarrier;
 }
 
-function mapAuctionStatus(status: any, startAt?: string, endAt?: string): "live" | "upcoming" | "ended" {
+function mapAuctionStatus(
+  status: unknown,
+  startAt?: string,
+  endAt?: string,
+  nowMs?: number
+): "live" | "upcoming" | "ended" {
   const s = String(status).toUpperCase();
-  const now = Date.now();
+  const now = nowMs ?? 0;
   const start = startAt ? new Date(startAt).getTime() : 0;
   const end = endAt ? new Date(endAt).getTime() : 0;
-  if (start > 0 && end > 0 && now >= start && now < end && s !== "END" && s !== "ENDED" && s !== "CANCELLED") return "live";
-  if (start > 0 && now < start && s !== "END" && s !== "ENDED" && s !== "CANCELLED") return "upcoming";
-  if (end > 0 && now >= end) return "ended";
+
+  if (s === "END" || s === "ENDED" || s === "CANCELLED" || s === "3" || s === "4") {
+    return "ended";
+  }
+  if (now > 0) {
+    if (start > 0 && end > 0 && now >= start && now < end) return "live";
+    if (start > 0 && now < start) return "upcoming";
+    if (end > 0 && now >= end) return "ended";
+  }
   if (s === "ACTIVE" || s === "2") return "live";
   if (s === "SCHEDULE" || s === "UPCOMING" || s === "0" || s === "1") return "upcoming";
   return "ended";
 }
 
-function mapAuctionType(type: any): "english" | "dutch" | "sealed" {
+function mapAuctionType(type: unknown): "english" | "dutch" | "sealed" {
   const t = String(type).toUpperCase();
   if (t === "DUTCH" || t === "1") return "dutch";
   if (t === "SEALED" || t === "2") return "sealed";
   return "english";
 }
 
-function toCardData(item: AuctionDto): SimAuctionCardData {
+function toCardData(item: AuctionDto, nowMs?: number): SimAuctionCardData {
   return {
     id: item.id,
     simNumber: item.simPhoneNumber || "---",
     carrier: formatCarrier(item.carrierName),
     type: mapAuctionType(item.auctionType),
-    status: mapAuctionStatus(item.auctionStatus, item.startAt, item.endAt),
+    status: mapAuctionStatus(item.auctionStatus, item.startAt, item.endAt, nowMs),
     currentPrice: item.currentPrice ?? item.startingPrice,
     startPrice: item.startingPrice,
+    finalPrice: item.result?.finalPrice,
     bidCount: item.totalBids ?? 0,
+    startTime: item.startAt,
     endTime: item.endAt,
     minBidStep: item.minBidStep,
     maxStepMultiplier: item.maxStepMultiplier,
     extensionDurationSeconds: item.extensionDurationSeconds,
     dutchDecreaseAmount: item.dutchDecreaseAmount,
     dutchDecreaseIntervalSeconds: item.dutchDecreaseIntervalSeconds,
+    dutchNextPrice: item.dutchNextPrice,
+    dutchIsFloorReached: item.dutchIsFloorReached,
     reservePrice: item.reservePrice,
-    category: item.formatRhythmName || `Mã: ${item.auctionCode}`,
+    rhythmName: item.formatRhythmName || undefined,
+    category: item.categories?.[0] || undefined,
     seller: item.authorName || "TrustSim Đấu Giá",
   };
 }
@@ -127,6 +135,17 @@ const DEFAULT_CATEGORY_OPTIONS: CategoryOption[] = [
   { key: "all", label: "Tất cả nhịp số" },
 ];
 
+interface TypeOption {
+  key: TypeFilter;
+  label: string;
+}
+
+const TYPE_OPTIONS: TypeOption[] = [
+  { key: "all", label: "Mọi kiểu đấu giá" },
+  { key: "english", label: "Kiểu Anh (Tăng dần)" },
+  { key: "dutch", label: "Kiểu Hà Lan (Giảm dần)" },
+];
+
 interface SortOption {
   key: string;
   label: string;
@@ -140,7 +159,7 @@ const SORT_OPTIONS: SortOption[] = [
   { key: "bids-desc", label: "Nhiều lượt trả giá nhất" },
 ];
 
-/* ─── Custom Professional Dropdown Pill Component ─────────── */
+/* ─── Filter Popover Component ───────────────────────────── */
 function FilterPopover<T extends { key: string }>({
   label,
   icon,
@@ -169,25 +188,30 @@ function FilterPopover<T extends { key: string }>({
       <button
         type="button"
         onClick={onToggle}
-        className={`inline-flex h-[38px] cursor-pointer items-center gap-2 rounded-full px-3.5 text-xs font-semibold whitespace-nowrap transition-all duration-150 border ${isActive
-            ? "border-[#001743] bg-[#001743] text-white shadow-[0_4px_12px_rgba(0,23,67,0.18)]"
-            : "border-[rgba(0,23,67,0.08)] bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50/80 shadow-xs"
-          }`}
+        aria-expanded={isOpen}
+        aria-haspopup="listbox"
+        className={`inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25 focus-visible:border-[#4C5FD5] ${
+          isActive
+            ? "border-[#001743] bg-[#001743] text-white"
+            : "border-[rgba(0,23,67,0.12)] bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+        }`}
       >
         <span className={`flex items-center ${isActive ? "text-white" : "text-slate-400"}`}>
           {icon}
         </span>
         <span>{label}</span>
         <ChevronDown
-          size={13}
-          className={`transition-transform duration-200 ${isOpen ? "rotate-180" : ""} ${isActive ? "text-white/70" : "text-slate-400"
-            }`}
+          size={14}
+          className={`transition-transform duration-150 motion-reduce:transition-none ${
+            isOpen ? "rotate-180" : ""
+          } ${isActive ? "text-white/75" : "text-slate-400"}`}
         />
       </button>
 
       {isOpen && (
         <div
-          className="absolute top-[calc(100%+8px)] left-0 z-50 overflow-hidden rounded-[20px] border border-slate-200/90 bg-white/95 p-1.5 shadow-[0_16px_40px_rgba(0,23,67,0.14)] backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150"
+          role="listbox"
+          className="absolute top-[calc(100%+8px)] left-0 z-50 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-[0_12px_32px_rgba(0,23,67,0.12)]"
           style={{ width }}
         >
           <div className="max-h-[300px] overflow-y-auto space-y-0.5">
@@ -197,11 +221,14 @@ function FilterPopover<T extends { key: string }>({
                 <button
                   key={item.key}
                   type="button"
+                  role="option"
+                  aria-selected={isSelected}
                   onClick={() => onChange(item.key)}
-                  className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition-colors duration-100 ${isSelected
+                  className={`flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25 ${
+                    isSelected
                       ? "bg-[#001743]/[0.06] font-bold text-[#001743]"
                       : "text-slate-700 hover:bg-slate-100/80 font-medium"
-                    }`}
+                  }`}
                 >
                   <div className="min-w-0 flex-1">{renderOption(item, isSelected)}</div>
                   {isSelected && <Check size={14} className="shrink-0 text-[#001743] ml-2" />}
@@ -228,9 +255,10 @@ export default function AuctionsPage() {
   const [priceFilter, setPriceFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<string>("default");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [carrierOptions, setCarrierOptions] = useState<CarrierOption[]>(DEFAULT_CARRIER_OPTIONS);
   const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>(DEFAULT_CATEGORY_OPTIONS);
-  const [openDropdown, setOpenDropdown] = useState<"carrier" | "price" | "category" | "sort" | null>(null);
+  const [openDropdown, setOpenDropdown] = useState<DropdownKey>(null);
   const filterToolbarRef = useRef<HTMLDivElement>(null);
 
   const [pageIndex, setPageIndex] = useState(1);
@@ -243,11 +271,37 @@ export default function AuctionsPage() {
   const [error, setError] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const [heroAuctions, setHeroAuctions] = useState<AuctionDto[]>([]);
-  const [heroIndex, setHeroIndex] = useState(0);
-  const [heroCountdown, setHeroCountdown] = useState("00:00:00");
-
   const [counts, setCounts] = useState({ all: 0, live: 0, upcoming: 0, ended: 0 });
+  const [nowMs, setNowMs] = useState<number | undefined>(undefined);
+
+  // Refs for SignalR callback to avoid stale cross-tab / cross-filter insertions
+  const filterStateRef = useRef({
+    statusTab,
+    typeFilter,
+    carrierFilter,
+    categoryFilter,
+    priceFilter,
+    debouncedKeyword,
+    pageIndex,
+  });
+  useEffect(() => {
+    filterStateRef.current = {
+      statusTab,
+      typeFilter,
+      carrierFilter,
+      categoryFilter,
+      priceFilter,
+      debouncedKeyword,
+      pageIndex,
+    };
+  }, [statusTab, typeFilter, carrierFilter, categoryFilter, priceFilter, debouncedKeyword, pageIndex]);
+
+  /* ─── Shared Page-Level 30s Clock ────────────────────────── */
+  useEffect(() => {
+    setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   /* ─── Debounce Search ────────────────────────────────────── */
   useEffect(() => {
@@ -294,26 +348,6 @@ export default function AuctionsPage() {
     };
   }, []);
 
-  /* ─── Hero Spotlight Data ────────────────────────────────── */
-  useEffect(() => {
-    let isMounted = true;
-    async function loadHeroAuctions() {
-      try {
-        const res = await auctionService.getAuctions({ status: "ACTIVE", pageSize: 5, pageIndex: 1 });
-        if (isMounted && res.items && res.items.length > 0) {
-          const sorted = [...res.items].sort((a, b) => (b.currentPrice || 0) - (a.currentPrice || 0));
-          setHeroAuctions(sorted);
-        }
-      } catch (err) {
-        console.error("Lỗi khi tải phiên tiêu biểu:", err);
-      }
-    }
-    loadHeroAuctions();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
   /* ─── Realtime SignalR Listing Feed ──────────────────────── */
   useEffect(() => {
     let isMounted = true;
@@ -323,14 +357,44 @@ export default function AuctionsPage() {
         if (!isMounted) return;
         auctionHubService.onNewAuctionCreated((newAuction) => {
           if (!isMounted) return;
-          setAuctions((prev) => [newAuction, ...prev.filter((a) => a.id !== newAuction.id)]);
-          setTotalCount((prev) => prev + 1);
+          const rawStatus = String(newAuction.auctionStatus).toUpperCase();
+          if (rawStatus === "DRAFT" || rawStatus === "0") return;
+
+          const mappedStatus = mapAuctionStatus(
+            newAuction.auctionStatus,
+            newAuction.startAt,
+            newAuction.endAt,
+            Date.now()
+          );
+          const mappedType = mapAuctionType(newAuction.auctionType);
+
           setCounts((prev) => ({
             ...prev,
             all: prev.all + 1,
-            upcoming: newAuction.auctionStatus === "SCHEDULE" ? prev.upcoming + 1 : prev.upcoming,
-            live: newAuction.auctionStatus === "ACTIVE" ? prev.live + 1 : prev.live,
+            upcoming: mappedStatus === "upcoming" ? prev.upcoming + 1 : prev.upcoming,
+            live: mappedStatus === "live" ? prev.live + 1 : prev.live,
+            ended: mappedStatus === "ended" ? prev.ended + 1 : prev.ended,
           }));
+
+          const current = filterStateRef.current;
+          const matchesStatus = current.statusTab === "all" || current.statusTab === mappedStatus;
+          const matchesType = current.typeFilter === "all" || current.typeFilter === mappedType;
+          const matchesKeyword =
+            !current.debouncedKeyword.trim() ||
+            (newAuction.simPhoneNumber || "")
+              .replace(/\D/g, "")
+              .includes(current.debouncedKeyword.replace(/\D/g, "") || current.debouncedKeyword.trim());
+          const hasUnverifiedFacetFilter =
+            current.carrierFilter !== "all" ||
+            current.categoryFilter !== "all" ||
+            current.priceFilter !== "all";
+
+          if (matchesStatus && matchesType && matchesKeyword && !hasUnverifiedFacetFilter) {
+            setTotalCount((prev) => prev + 1);
+            if (current.pageIndex === 1) {
+              setAuctions((prev) => [newAuction, ...prev.filter((a) => a.id !== newAuction.id)].slice(0, pageSize));
+            }
+          }
         });
       } catch (err) {
         console.warn("[SignalR] Lỗi kết nối listing feed:", err);
@@ -342,7 +406,7 @@ export default function AuctionsPage() {
       auctionHubService.leaveListingFeed();
       auctionHubService.removeListingListeners();
     };
-  }, []);
+  }, [pageSize]);
 
   /* ─── Fetch Tab Counts ───────────────────────────────────── */
   const fetchCounts = useCallback(async () => {
@@ -410,17 +474,17 @@ export default function AuctionsPage() {
         pageSize,
       });
 
-      // Lọc bỏ tuyệt đối các phiên trạng thái Nháp (DRAFT)
       const publicItems = (res.items || []).filter(
         (a) => a.auctionStatus !== "DRAFT" && String(a.auctionStatus) !== "0"
       );
 
       setAuctions(publicItems);
-      setTotalCount(statusTab === "all" ? publicItems.length : res.totalCount || 0);
+      setTotalCount(res.totalCount ?? publicItems.length);
       setTotalPages(res.totalPages || 1);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Lỗi khi tải danh sách đấu giá:", err);
-      setError(err?.message || "Không thể tải danh sách phiên đấu giá từ hệ thống.");
+      const message = err instanceof Error ? err.message : null;
+      setError(message || "Không thể tải danh sách phiên đấu giá từ hệ thống.");
       setAuctions([]);
       setTotalCount(0);
       setTotalPages(1);
@@ -433,15 +497,24 @@ export default function AuctionsPage() {
     loadAuctions();
   }, [loadAuctions]);
 
-  /* ─── Click Outside To Close Popovers ────────────────────── */
+  /* ─── Click Outside & Escape To Close Popovers ───────────── */
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (filterToolbarRef.current && !filterToolbarRef.current.contains(e.target as Node)) {
         setOpenDropdown(null);
       }
     };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpenDropdown(null);
+      }
+    };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
   }, []);
 
   /* ─── Active Filters Count & Labels ──────────────────────── */
@@ -456,28 +529,8 @@ export default function AuctionsPage() {
   const selectedCarrier = carrierOptions.find((c) => c.key === carrierFilter) || carrierOptions[0];
   const selectedCategory = categoryOptions.find((c) => c.key === categoryFilter) || categoryOptions[0];
   const selectedPrice = PRICE_OPTIONS.find((p) => p.key === priceFilter) || PRICE_OPTIONS[0];
+  const selectedType = TYPE_OPTIONS.find((t) => t.key === typeFilter) || TYPE_OPTIONS[0];
   const selectedSort = SORT_OPTIONS.find((s) => s.key === sortBy) || SORT_OPTIONS[0];
-
-  /* ─── Hero Countdown Timer ───────────────────────────────── */
-  const currentHero = heroAuctions[heroIndex];
-  useEffect(() => {
-    if (!currentHero?.endAt) return;
-    const end = new Date(currentHero.endAt).getTime();
-    const updateTimer = () => {
-      const diff = end - Date.now();
-      if (diff <= 0) {
-        setHeroCountdown("00:00:00");
-        return;
-      }
-      const h = Math.floor(diff / 3_600_000).toString().padStart(2, "0");
-      const m = Math.floor((diff % 3_600_000) / 60_000).toString().padStart(2, "0");
-      const s = Math.floor((diff % 60_000) / 1_000).toString().padStart(2, "0");
-      setHeroCountdown(`${h}:${m}:${s}`);
-    };
-    updateTimer();
-    const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
-  }, [currentHero]);
 
   /* ─── Reset All Filters ──────────────────────────────────── */
   const handleResetFilters = () => {
@@ -493,200 +546,40 @@ export default function AuctionsPage() {
     setPageIndex(1);
   };
 
-  const formatPrice = (n: number) => n.toLocaleString("vi-VN");
-
   return (
-    <div className="min-h-screen bg-[#F7F8FD] text-[#0B1630] font-sans flex flex-col pt-16">
-      <Navbar />
-
-      {/* ═══ 1. HERO SPOTLIGHT: SOFT-CLOUD NAVY ═══════════════ */}
-      <div className="px-3 sm:px-6 pt-5 pb-3">
-        {currentHero ? (
-          <section className="relative mx-auto max-w-[1180px] overflow-hidden rounded-[32px] border border-white bg-gradient-to-b from-[#f1f3ff] via-[#e4e9ff] to-[#d3dbff] p-6 sm:p-10 shadow-[0_16px_50px_rgba(0,23,67,0.08)]">
-            {/* Soft Ambient Glows */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-24 -left-20 h-72 w-72 rounded-full bg-white/70 blur-3xl"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-10 -right-20 h-80 w-80 rounded-full bg-[#8c9cff]/35 blur-3xl"
-            />
-
-            <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[1.3fr_0.7fr] gap-8 items-center">
-              {/* Left SIM Details */}
-              <div>
-                <div className="flex flex-wrap items-center gap-2 mb-3">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(0,23,67,0.08)] bg-white/85 px-3 py-1 text-xs font-bold text-[#001743] shadow-xs">
-                    <Sparkles size={13} className="text-[#4C5FD5]" />
-                    TÂM ĐIỂM ĐẤU GIÁ
-                  </span>
-                  <span className="inline-flex items-center rounded-full border border-[rgba(0,23,67,0.08)] bg-white/60 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-600">
-                    {currentHero.auctionCode}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-xs text-slate-500 font-medium ml-1">
-                    <Users size={13} /> {currentHero.totalParticipants || 1} người quan tâm
-                  </span>
-                </div>
-
-                {/* Big SIM Title */}
-                <h1 className="font-mono text-[clamp(2.4rem,4.5vw,3.6rem)] font-bold tracking-tight text-[#001743] tabular-nums leading-none mb-3">
-                  {currentHero.simPhoneNumber.replace(/(\d{4})(\d{3})(\d{3})/, "$1 $2 $3")}
-                </h1>
-
-                <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 mb-6">
-                  <span className="font-semibold text-[#001743]">
-                    {currentHero.formatRhythmName || "SIM VIP Phong thủy"}
-                  </span>
-                  <span className="text-slate-300">•</span>
-                  <span>
-                    Nhà mạng: <strong className="text-[#001743]">{formatCarrier(currentHero.carrierName)}</strong>
-                  </span>
-                  <span className="text-slate-300">•</span>
-                  <span className="inline-flex items-center gap-1 font-semibold text-[#0B2A6B]">
-                    {currentHero.auctionType === "DUTCH" ? (
-                      <TrendingDown size={14} className="text-blue-600" />
-                    ) : (
-                      <TrendingUp size={14} className="text-emerald-600" />
-                    )}
-                    {currentHero.auctionType === "DUTCH" ? "Đấu giá Hà Lan" : "Đấu giá Kiểu Anh"}
-                  </span>
-                </div>
-
-                {/* Price & Countdown Metric Boxes */}
-                <div className="flex flex-wrap gap-3.5 mb-6">
-                  <div className="rounded-2xl border border-white/90 bg-white/85 px-5 py-3 shadow-[0_6px_20px_rgba(0,23,67,0.05)] backdrop-blur-sm min-w-[170px]">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
-                      Thời gian còn lại
-                    </div>
-                    <div className="font-mono text-2xl font-bold text-[#0B2A6B] tabular-nums tracking-wide">
-                      {heroCountdown}
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-white/90 bg-white/85 px-5 py-3 shadow-[0_6px_20px_rgba(0,23,67,0.05)] backdrop-blur-sm min-w-[190px]">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
-                      Giá hiện tại
-                    </div>
-                    <div className="font-mono text-2xl font-bold text-[#001743] tabular-nums">
-                      {formatPrice(currentHero.currentPrice)}{" "}
-                      <span className="text-sm font-semibold text-slate-500">₫</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* CTA Action & Hero Switcher */}
-                <div className="flex flex-wrap items-center gap-3">
-                  <Link
-                    href={`/auctions/${currentHero.id}`}
-                    className="inline-flex items-center gap-2 rounded-full bg-gradient-to-b from-[#0B2A6B] to-[#001743] px-6 py-3 text-sm font-bold text-white shadow-[0_6px_18px_rgba(0,23,67,0.28)] transition-all duration-150 hover:-translate-y-0.5"
-                  >
-                    <Gavel size={16} />
-                    Vào phòng trả giá ngay
-                  </Link>
-
-                  {heroAuctions.length > 1 && (
-                    <div className="flex items-center gap-1.5 ml-2">
-                      <button
-                        onClick={() =>
-                          setHeroIndex((prev) => (prev === 0 ? heroAuctions.length - 1 : prev - 1))
-                        }
-                        className="grid h-9 w-9 cursor-pointer place-items-center rounded-full border border-white/80 bg-white/70 text-slate-700 transition-colors hover:bg-white"
-                        aria-label="Phiên trước"
-                      >
-                        <ChevronLeft size={16} />
-                      </button>
-                      <button
-                        onClick={() =>
-                          setHeroIndex((prev) => (prev === heroAuctions.length - 1 ? 0 : prev + 1))
-                        }
-                        className="grid h-9 w-9 cursor-pointer place-items-center rounded-full border border-white/80 bg-white/70 text-slate-700 transition-colors hover:bg-white"
-                        aria-label="Phiên tiếp theo"
-                      >
-                        <ChevronRight size={16} />
-                      </button>
-                      <div className="flex items-center gap-1 ml-2">
-                        {heroAuctions.map((_, i) => (
-                          <button
-                            key={i}
-                            onClick={() => setHeroIndex(i)}
-                            className={`h-1.5 rounded-full cursor-pointer transition-all duration-200 ${i === heroIndex ? "w-5 bg-[#001743]" : "w-1.5 bg-[#001743]/20 hover:bg-[#001743]/40"
-                              }`}
-                            aria-label={`Chuyển đến phiên ${i + 1}`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Right Side Card: Trust & Rules Snapshot */}
-              <div className="rounded-[24px] border border-white/90 bg-white/80 p-6 shadow-[0_10px_30px_rgba(0,23,67,0.06)] backdrop-blur-xl space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <span className="flex items-center gap-2 text-xs font-bold text-[#001743]">
-                    <Shield size={15} className="text-[#4C5FD5]" />
-                    Quy chế bảo vệ giao dịch
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    Đang mở phiên
-                  </span>
-                </div>
-
-                <div className="space-y-2.5 text-xs">
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-500">Mã phiên đấu giá</span>
-                    <span className="font-mono font-bold text-[#001743]">{currentHero.auctionCode}</span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-500">Giá khởi điểm</span>
-                    <span className="font-bold text-slate-700">{formatPrice(currentHero.startingPrice)} ₫</span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-500">Tổng lượt trả giá</span>
-                    <span className="font-bold text-[#0B2A6B]">{currentHero.totalBids || 0} lượt đặt</span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-500">Chủ sở hữu SIM</span>
-                    <span className="font-medium text-slate-800">{currentHero.authorName || "Đã xác minh chính chủ"}</span>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-slate-100 flex items-start gap-2 text-[11.5px] text-slate-500 leading-relaxed">
-                  <Shield size={14} className="shrink-0 mt-0.5 text-[#4C5FD5]" />
-                  <span>
-                    Tiền đặt cọc và thanh toán được sàn giữ ký quỹ độc lập, hoàn trả 100% nếu không trúng đấu giá.
-                  </span>
-                </div>
-              </div>
-            </div>
-          </section>
-        ) : (
-          /* Fallback Compact Header */
-          <section className="relative mx-auto max-w-[1180px] overflow-hidden rounded-[32px] border border-white bg-gradient-to-b from-[#f1f3ff] via-[#e4e9ff] to-[#d3dbff] p-8 text-center shadow-[0_16px_50px_rgba(0,23,67,0.06)]">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(0,23,67,0.08)] bg-white/85 px-3 py-1 text-xs font-bold text-[#001743] shadow-xs mb-3">
-              <Sparkles size={13} className="text-[#4C5FD5]" /> SÀN ĐẤU GIÁ CHÍNH CHỦ
-            </span>
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#001743] mb-2">
-              Sàn Đấu Giá SIM Số Đẹp Minh Bạch
+    <div className="auctions-listing flex-1 bg-[#F7F8FD] text-[#0B1630] font-sans pt-20 pb-14">
+      {/* ═══ 1. COMPACT INTRO STRIP ═══════════════════════════ */}
+      <section className="px-3 sm:px-6 pt-2 pb-3">
+        <div className="mx-auto max-w-[1180px] rounded-2xl border border-[rgba(0,23,67,0.08)] bg-white px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#001743] m-0">
+              Sàn đấu giá SIM số đẹp
             </h1>
-            <p className="max-w-xl mx-auto text-sm text-slate-600">
-              Mọi phiên đấu giá đều được kiểm soát bởi hợp đồng điện tử và bảo đảm ký quỹ 100% minh bạch.
+            <p className="mt-0.5 text-sm text-slate-600 m-0">
+              Đấu giá minh bạch theo thời gian thực · Ký quỹ 100% và hoàn cọc tự động khi không trúng.
             </p>
-          </section>
-        )}
-      </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[rgba(0,23,67,0.12)] bg-white px-4 text-sm font-semibold text-[#001743] transition-colors hover:border-[#4C5FD5] hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
+          >
+            <HelpCircle size={16} className="text-[#4C5FD5]" aria-hidden="true" />
+            <span>Hướng dẫn tham gia sàn</span>
+          </button>
+        </div>
+      </section>
 
-      {/* ═══ 2. PROFESSIONAL MULTI-CRITERIA FILTER BAR ════════ */}
-      <section className="sticky top-16 z-30 px-3 sm:px-6 py-2.5 backdrop-blur-xl bg-[#F7F8FD]/90 border-b border-[rgba(0,23,67,0.06)] transition-all">
-        <div ref={filterToolbarRef} className="mx-auto max-w-[1180px] space-y-3">
-          {/* Top Row: Pill Search Bar & Dropdown Popovers */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Search Input Pill */}
-            <div className="relative flex-1 min-w-[260px] max-w-[380px]">
+      {/* ═══ 2. FILTER BAR (ROW 1: SEARCH + STATUS + FILTER TOGGLE) ═══ */}
+      <section className="sticky top-[68px] z-30 px-3 sm:px-6 py-2.5 backdrop-blur-xl bg-[#F7F8FD]/90 border-b border-[rgba(0,23,67,0.06)]">
+        <div ref={filterToolbarRef} className="mx-auto max-w-[1180px] space-y-2.5">
+          {/* Row 1: Search Input + Status Tabs + Expandable Filter Toggle */}
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            {/* Search Input */}
+            <div className="relative w-full lg:w-[290px] xl:w-[320px] shrink-0">
               <Search
                 size={16}
+                aria-hidden="true"
                 className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
               />
               <input
@@ -694,138 +587,23 @@ export default function AuctionsPage() {
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Tìm số SIM (VD: 6868, 8888, 09…)"
-                className="h-[38px] w-full rounded-full border border-[rgba(0,23,67,0.08)] bg-white pl-9 pr-9 text-xs font-medium text-slate-800 shadow-xs outline-none transition-all placeholder:text-slate-400 focus:border-[#4C5FD5] focus:ring-2 focus:ring-[#4C5FD5]/15"
+                aria-label="Tìm số SIM"
+                className="h-11 w-full rounded-xl border border-[rgba(0,23,67,0.12)] bg-white pl-10 pr-10 text-sm font-medium text-slate-800 outline-none transition-colors placeholder:text-slate-400 focus:border-[#4C5FD5] focus:ring-2 focus:ring-[#4C5FD5]/20"
               />
               {searchInput && (
                 <button
                   type="button"
                   onClick={() => setSearchInput("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-slate-400 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
                   aria-label="Xóa từ khóa"
                 >
-                  <X size={14} />
+                  <X size={15} aria-hidden="true" />
                 </button>
               )}
             </div>
 
-            {/* Carrier Filter Popover */}
-            <FilterPopover
-              label={carrierFilter === "all" ? "Nhà mạng" : selectedCarrier.name}
-              icon={
-                <span
-                  className="h-2.5 w-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: selectedCarrier.color }}
-                />
-              }
-              options={carrierOptions}
-              value={carrierFilter}
-              onChange={(key) => {
-                setCarrierFilter(key);
-                setPageIndex(1);
-                setOpenDropdown(null);
-              }}
-              isOpen={openDropdown === "carrier"}
-              onToggle={() => setOpenDropdown(openDropdown === "carrier" ? null : "carrier")}
-              width={230}
-              renderOption={(item, isSelected) => (
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className="h-2.5 w-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: item.color }}
-                  />
-                  <span className={isSelected ? "font-bold text-[#001743]" : "text-slate-700"}>
-                    {item.name}
-                  </span>
-                </div>
-              )}
-            />
-
-            {/* Price Range Filter Popover */}
-            <FilterPopover
-              label={priceFilter === "all" ? "Khoảng giá" : selectedPrice.label}
-              icon={<span className="font-bold text-xs">₫</span>}
-              options={PRICE_OPTIONS}
-              value={priceFilter}
-              onChange={(key) => {
-                setPriceFilter(key);
-                setPageIndex(1);
-                setOpenDropdown(null);
-              }}
-              isOpen={openDropdown === "price"}
-              onToggle={() => setOpenDropdown(openDropdown === "price" ? null : "price")}
-              width={250}
-              renderOption={(item, isSelected) => (
-                <div>
-                  <div className={isSelected ? "font-bold text-[#001743]" : "text-slate-700"}>
-                    {item.label}
-                  </div>
-                  {item.desc && <div className="text-[10.5px] text-slate-400 mt-0.5">{item.desc}</div>}
-                </div>
-              )}
-            />
-
-            {/* Category / Format Rhythm Popover */}
-            <FilterPopover
-              label={categoryFilter === "all" ? "Cấu trúc số" : selectedCategory.label}
-              icon={<Layers size={13} />}
-              options={categoryOptions}
-              value={categoryFilter}
-              onChange={(key) => {
-                setCategoryFilter(key);
-                setPageIndex(1);
-                setOpenDropdown(null);
-              }}
-              isOpen={openDropdown === "category"}
-              onToggle={() => setOpenDropdown(openDropdown === "category" ? null : "category")}
-              width={260}
-              renderOption={(item, isSelected) => (
-                <div>
-                  <div className={isSelected ? "font-bold text-[#001743]" : "text-slate-700"}>
-                    {item.label}
-                  </div>
-                  {item.tag && <div className="text-[10.5px] text-slate-400 mt-0.5">{item.tag}</div>}
-                </div>
-              )}
-            />
-
-            {/* Sort Popover */}
-            <FilterPopover
-              label={sortBy === "default" ? "Sắp xếp" : selectedSort.label}
-              icon={<ArrowUpDown size={13} />}
-              options={SORT_OPTIONS}
-              value={sortBy}
-              onChange={(key) => {
-                setSortBy(key);
-                setPageIndex(1);
-                setOpenDropdown(null);
-              }}
-              isOpen={openDropdown === "sort"}
-              onToggle={() => setOpenDropdown(openDropdown === "sort" ? null : "sort")}
-              width={250}
-              renderOption={(item, isSelected) => (
-                <span className={isSelected ? "font-bold text-[#001743]" : "text-slate-700"}>
-                  {item.label}
-                </span>
-              )}
-            />
-
-            {/* Clear All Filters Action Pill */}
-            {activeFilterCount > 0 && (
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="inline-flex h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 shadow-xs"
-              >
-                <RotateCcw size={12} />
-                Đặt lại ({activeFilterCount})
-              </button>
-            )}
-          </div>
-
-          {/* Bottom Row: Status Tabs + Auction Type Segmented Switcher */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-200/50">
-            {/* Status Segmented Tabs */}
-            <div className="flex flex-wrap items-center gap-1">
+            {/* Status Tabs */}
+            <div className="flex flex-wrap items-center gap-2">
               {[
                 { key: "live" as StatusTab, label: "Đang diễn ra", count: counts.live, dot: true },
                 { key: "upcoming" as StatusTab, label: "Sắp bắt đầu", count: counts.upcoming },
@@ -841,21 +619,25 @@ export default function AuctionsPage() {
                       setStatusTab(tab.key);
                       setPageIndex(1);
                     }}
-                    className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 ${isActive
-                        ? "bg-[#001743] text-white shadow-xs"
-                        : "text-slate-600 hover:bg-slate-200/60"
-                      }`}
+                    className={`inline-flex h-11 min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25 ${
+                      isActive
+                        ? "border-[#001743] bg-[#001743] text-white"
+                        : "border-[rgba(0,23,67,0.10)] bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                    }`}
                   >
                     {tab.dot && (
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ${isActive ? "bg-emerald-400 animate-pulse" : "bg-emerald-500"
-                          }`}
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 rounded-full motion-reduce:animate-none ${
+                          isActive ? "bg-emerald-400 animate-pulse" : "bg-emerald-500"
+                        }`}
                       />
                     )}
                     <span>{tab.label}</span>
                     <span
-                      className={`rounded-full px-1.5 py-0.2 text-[10.5px] font-bold tabular-nums ${isActive ? "bg-white/20 text-white" : "bg-slate-200/80 text-slate-600"
-                        }`}
+                      className={`text-xs font-normal tabular-nums ${
+                        isActive ? "text-white/75" : "text-slate-400"
+                      }`}
                     >
                       {tab.count}
                     </span>
@@ -864,185 +646,352 @@ export default function AuctionsPage() {
               })}
             </div>
 
-            {/* Auction Type Segmented Switcher */}
-            <div className="flex items-center gap-1 rounded-full border border-[rgba(0,23,67,0.06)] bg-white/80 p-1 shadow-2xs">
-              {[
-                { key: "all" as TypeFilter, label: "Mọi hình thức" },
-                { key: "english" as TypeFilter, label: "Kiểu Anh ↑" },
-                { key: "dutch" as TypeFilter, label: "Kiểu Hà Lan ↓" },
-              ].map((m) => (
-                <button
-                  key={m.key}
-                  type="button"
-                  onClick={() => {
-                    setTypeFilter(m.key);
-                    setPageIndex(1);
-                  }}
-                  className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-all duration-150 ${typeFilter === m.key
-                      ? "bg-[#001743] text-white shadow-2xs"
-                      : "text-slate-600 hover:text-slate-900"
-                    }`}
+            {/* Expandable Filter Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                setFiltersOpen((prev) => !prev);
+                setOpenDropdown(null);
+              }}
+              aria-expanded={filtersOpen}
+              aria-controls="auctions-expandable-filters"
+              className={`inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold transition-colors lg:ml-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25 ${
+                filtersOpen
+                  ? "border-[#001743] bg-[#001743] text-white"
+                  : activeFilterCount > 0
+                    ? "border-[#001743] bg-[#001743]/[0.06] text-[#001743]"
+                    : "border-[rgba(0,23,67,0.12)] bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+              }`}
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              <span>Bộ lọc</span>
+              {activeFilterCount > 0 && (
+                <span
+                  className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums ${
+                    filtersOpen ? "bg-white/20 text-white" : "bg-[#001743] text-white"
+                  }`}
                 >
-                  {m.label}
-                </button>
-              ))}
-            </div>
+                  {activeFilterCount}
+                </span>
+              )}
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                className={`transition-transform duration-150 motion-reduce:transition-none ${
+                  filtersOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
           </div>
 
-          {/* Active Filter Chips Bar (Visible when any filter is selected) */}
+          {/* Row 2: Expandable Filter Row */}
+          {filtersOpen && (
+            <div
+              id="auctions-expandable-filters"
+              className="flex flex-wrap items-center gap-2.5 pt-2.5 border-t border-slate-200/70"
+            >
+              {/* Carrier Filter Popover */}
+              <FilterPopover
+                label={carrierFilter === "all" ? "Nhà mạng" : selectedCarrier.name}
+                icon={
+                  <span
+                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: selectedCarrier.color }}
+                  />
+                }
+                options={carrierOptions}
+                value={carrierFilter}
+                onChange={(key) => {
+                  setCarrierFilter(key);
+                  setPageIndex(1);
+                  setOpenDropdown(null);
+                }}
+                isOpen={openDropdown === "carrier"}
+                onToggle={() => setOpenDropdown(openDropdown === "carrier" ? null : "carrier")}
+                width={230}
+                renderOption={(item, isSelected) => (
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span className={isSelected ? "font-bold text-[#001743]" : "text-slate-700"}>
+                      {item.name}
+                    </span>
+                  </div>
+                )}
+              />
+
+              {/* Price Range Filter Popover */}
+              <FilterPopover
+                label={priceFilter === "all" ? "Khoảng giá" : selectedPrice.label}
+                icon={<span className="font-bold text-sm">₫</span>}
+                options={PRICE_OPTIONS}
+                value={priceFilter}
+                onChange={(key) => {
+                  setPriceFilter(key);
+                  setPageIndex(1);
+                  setOpenDropdown(null);
+                }}
+                isOpen={openDropdown === "price"}
+                onToggle={() => setOpenDropdown(openDropdown === "price" ? null : "price")}
+                width={255}
+                renderOption={(item, isSelected) => (
+                  <div>
+                    <div className={isSelected ? "font-bold text-[#001743]" : "text-slate-700"}>
+                      {item.label}
+                    </div>
+                    {item.desc && <div className="text-xs text-slate-400 mt-0.5">{item.desc}</div>}
+                  </div>
+                )}
+              />
+
+              {/* Category / Number Pattern Popover */}
+              <FilterPopover
+                label={categoryFilter === "all" ? "Cấu trúc số" : selectedCategory.label}
+                icon={<Layers size={14} />}
+                options={categoryOptions}
+                value={categoryFilter}
+                onChange={(key) => {
+                  setCategoryFilter(key);
+                  setPageIndex(1);
+                  setOpenDropdown(null);
+                }}
+                isOpen={openDropdown === "category"}
+                onToggle={() => setOpenDropdown(openDropdown === "category" ? null : "category")}
+                width={260}
+                renderOption={(item, isSelected) => (
+                  <div>
+                    <div className={isSelected ? "font-bold text-[#001743]" : "text-slate-700"}>
+                      {item.label}
+                    </div>
+                    {item.tag && <div className="text-xs text-slate-400 mt-0.5">{item.tag}</div>}
+                  </div>
+                )}
+              />
+
+              {/* Auction Type Popover */}
+              <FilterPopover
+                label={typeFilter === "all" ? "Kiểu đấu giá" : selectedType.label}
+                icon={<Gavel size={14} />}
+                options={TYPE_OPTIONS}
+                value={typeFilter}
+                onChange={(key) => {
+                  setTypeFilter(key as TypeFilter);
+                  setPageIndex(1);
+                  setOpenDropdown(null);
+                }}
+                isOpen={openDropdown === "type"}
+                onToggle={() => setOpenDropdown(openDropdown === "type" ? null : "type")}
+                width={240}
+                renderOption={(item, isSelected) => (
+                  <span className={isSelected ? "font-bold text-[#001743]" : "text-slate-700"}>
+                    {item.label}
+                  </span>
+                )}
+              />
+
+              {/* Sort Popover */}
+              <FilterPopover
+                label={sortBy === "default" ? "Sắp xếp" : selectedSort.label}
+                icon={<ArrowUpDown size={14} />}
+                options={SORT_OPTIONS}
+                value={sortBy}
+                onChange={(key) => {
+                  setSortBy(key);
+                  setPageIndex(1);
+                  setOpenDropdown(null);
+                }}
+                isOpen={openDropdown === "sort"}
+                onToggle={() => setOpenDropdown(openDropdown === "sort" ? null : "sort")}
+                width={260}
+                renderOption={(item, isSelected) => (
+                  <span className={isSelected ? "font-bold text-[#001743]" : "text-slate-700"}>
+                    {item.label}
+                  </span>
+                )}
+              />
+
+              {/* Reset Button */}
+              {(activeFilterCount > 0 || debouncedKeyword.trim().length > 0) && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>Đặt lại</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Active Filter Chips Bar */}
           {(debouncedKeyword ||
             carrierFilter !== "all" ||
             priceFilter !== "all" ||
             categoryFilter !== "all" ||
             sortBy !== "default" ||
             typeFilter !== "all") && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1">
-                  Đang lọc theo:
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-xs font-semibold text-slate-500 mr-0.5">Đang lọc:</span>
+
+              {debouncedKeyword && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700">
+                  Từ khóa: <strong className="text-[#001743] font-mono">&quot;{debouncedKeyword}&quot;</strong>
+                  <button
+                    type="button"
+                    aria-label="Xóa bộ lọc từ khóa"
+                    onClick={() => {
+                      setSearchInput("");
+                      setDebouncedKeyword("");
+                      setPageIndex(1);
+                    }}
+                    className="cursor-pointer rounded-full p-0.5 text-slate-400 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
                 </span>
+              )}
 
-                {debouncedKeyword && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-700 shadow-2xs">
-                    Từ khóa: <strong className="text-[#001743] font-mono">"{debouncedKeyword}"</strong>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchInput("");
-                        setDebouncedKeyword("");
-                      }}
-                      className="cursor-pointer text-slate-400 hover:text-slate-600 ml-0.5"
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                )}
+              {carrierFilter !== "all" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700">
+                  Nhà mạng: <strong className="text-[#001743]">{selectedCarrier.name}</strong>
+                  <button
+                    type="button"
+                    aria-label="Xóa bộ lọc nhà mạng"
+                    onClick={() => {
+                      setCarrierFilter("all");
+                      setPageIndex(1);
+                    }}
+                    className="cursor-pointer rounded-full p-0.5 text-slate-400 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </span>
+              )}
 
-                {carrierFilter !== "all" && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-700 shadow-2xs">
-                    Nhà mạng: <strong className="text-[#001743]">{selectedCarrier.name}</strong>
-                    <button
-                      type="button"
-                      onClick={() => setCarrierFilter("all")}
-                      className="cursor-pointer text-slate-400 hover:text-slate-600 ml-0.5"
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                )}
+              {priceFilter !== "all" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700">
+                  Khoảng giá: <strong className="text-[#001743]">{selectedPrice.label}</strong>
+                  <button
+                    type="button"
+                    aria-label="Xóa bộ lọc khoảng giá"
+                    onClick={() => {
+                      setPriceFilter("all");
+                      setPageIndex(1);
+                    }}
+                    className="cursor-pointer rounded-full p-0.5 text-slate-400 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </span>
+              )}
 
-                {priceFilter !== "all" && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-700 shadow-2xs">
-                    Khoảng giá: <strong className="text-[#001743]">{selectedPrice.label}</strong>
-                    <button
-                      type="button"
-                      onClick={() => setPriceFilter("all")}
-                      className="cursor-pointer text-slate-400 hover:text-slate-600 ml-0.5"
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                )}
+              {categoryFilter !== "all" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700">
+                  Cấu trúc: <strong className="text-[#001743]">{selectedCategory.label}</strong>
+                  <button
+                    type="button"
+                    aria-label="Xóa bộ lọc cấu trúc số"
+                    onClick={() => {
+                      setCategoryFilter("all");
+                      setPageIndex(1);
+                    }}
+                    className="cursor-pointer rounded-full p-0.5 text-slate-400 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </span>
+              )}
 
-                {categoryFilter !== "all" && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-700 shadow-2xs">
-                    Cấu trúc: <strong className="text-[#001743]">{selectedCategory.label}</strong>
-                    <button
-                      type="button"
-                      onClick={() => setCategoryFilter("all")}
-                      className="cursor-pointer text-slate-400 hover:text-slate-600 ml-0.5"
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                )}
+              {typeFilter !== "all" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700">
+                  Kiểu đấu giá:{" "}
+                  <strong className="text-[#001743]">
+                    {typeFilter === "english" ? "Kiểu Anh" : "Kiểu Hà Lan"}
+                  </strong>
+                  <button
+                    type="button"
+                    aria-label="Xóa bộ lọc kiểu đấu giá"
+                    onClick={() => {
+                      setTypeFilter("all");
+                      setPageIndex(1);
+                    }}
+                    className="cursor-pointer rounded-full p-0.5 text-slate-400 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </span>
+              )}
 
-                {typeFilter !== "all" && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-700 shadow-2xs">
-                    Hình thức:{" "}
-                    <strong className="text-[#001743]">
-                      {typeFilter === "english" ? "Kiểu Anh" : "Kiểu Hà Lan"}
-                    </strong>
-                    <button
-                      type="button"
-                      onClick={() => setTypeFilter("all")}
-                      className="cursor-pointer text-slate-400 hover:text-slate-600 ml-0.5"
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                )}
+              {sortBy !== "default" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700">
+                  Sắp xếp: <strong className="text-[#001743]">{selectedSort.label}</strong>
+                  <button
+                    type="button"
+                    aria-label="Xóa sắp xếp"
+                    onClick={() => {
+                      setSortBy("default");
+                      setPageIndex(1);
+                    }}
+                    className="cursor-pointer rounded-full p-0.5 text-slate-400 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </span>
+              )}
 
-                {sortBy !== "default" && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-700 shadow-2xs">
-                    Sắp xếp: <strong className="text-[#001743]">{selectedSort.label}</strong>
-                    <button
-                      type="button"
-                      onClick={() => setSortBy("default")}
-                      className="cursor-pointer text-slate-400 hover:text-slate-600 ml-0.5"
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="text-[11.5px] font-bold text-slate-500 hover:text-[#001743] cursor-pointer underline ml-1"
-                >
-                  Xóa tất cả
-                </button>
-              </div>
-            )}
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="text-xs font-semibold text-slate-600 hover:text-[#001743] cursor-pointer underline ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25 rounded"
+              >
+                Xóa tất cả
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
-      {/* ═══ 3. RESULTS BAR & GUIDE ACTION ════════════════════ */}
-      <div className="mx-auto max-w-[1180px] w-full px-3 sm:px-6 pt-5 pb-2">
+      {/* ═══ 3. RESULTS BAR ═══════════════════════════════════ */}
+      <div className="mx-auto max-w-[1180px] w-full px-3 sm:px-6 pt-4 pb-1">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-slate-500">
+          <div className="text-sm text-slate-600">
             {debouncedKeyword ? (
               <span>
-                Tìm thấy <strong className="text-[#001743]">{totalCount}</strong> phiên phù hợp với "
-                <strong className="font-mono text-[#001743]">{debouncedKeyword}</strong>"
+                Tìm thấy <strong className="text-[#001743] tabular-nums">{totalCount}</strong> phiên phù hợp với &quot;
+                <strong className="font-mono text-[#001743]">{debouncedKeyword}</strong>&quot;
               </span>
             ) : (
               <span>
-                Hiển thị <strong className="text-[#001743]">{auctions.length}</strong> /{" "}
-                <strong className="text-[#001743]">{totalCount}</strong> phiên đấu giá
+                Hiển thị <strong className="text-[#001743] tabular-nums">{auctions.length}</strong> /{" "}
+                <strong className="text-[#001743] tabular-nums">{totalCount}</strong> phiên đấu giá
               </span>
             )}
             {loading && (
               <span className="ml-2 inline-flex items-center gap-1 text-[#4C5FD5]">
-                <RotateCcw size={11} className="animate-spin" />
+                <RotateCcw size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 Đang làm mới...
               </span>
             )}
           </div>
-
-          <button
-            type="button"
-            onClick={() => setGuideOpen(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[rgba(0,23,67,0.08)] bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:border-[#001743] hover:text-[#001743]"
-          >
-            <HelpCircle size={13} className="text-[#4C5FD5]" />
-            Hướng dẫn tham gia sàn
-          </button>
         </div>
       </div>
 
       {/* ═══ 4. MAIN AUCTION GRID ═════════════════════════════ */}
-      <main className="mx-auto max-w-[1180px] w-full px-3 sm:px-6 pt-2 pb-16 flex-1">
+      <section aria-label="Danh sách phiên đấu giá" className="mx-auto max-w-[1180px] w-full px-3 sm:px-6 pt-3 pb-4">
         <AuctionGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} initialType="participate" />
 
         {error && (
-          <div className="mb-6 flex items-center justify-between rounded-[20px] border border-rose-200 bg-rose-50/80 p-4 shadow-xs">
-            <div className="text-xs text-rose-800">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50/90 p-4">
+            <div className="text-sm text-rose-800">
               <strong>Lỗi tải dữ liệu:</strong> {error}
             </div>
             <button
+              type="button"
               onClick={loadAuctions}
-              className="rounded-full bg-rose-600 px-4 py-1.5 text-xs font-bold text-white transition-colors hover:bg-rose-700 cursor-pointer"
+              className="inline-flex h-10 cursor-pointer items-center rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
             >
               Thử lại
             </button>
@@ -1051,79 +1000,82 @@ export default function AuctionsPage() {
 
         {loading ? (
           /* Skeletons */
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[1, 2, 3, 4, 5, 6].map((n) => (
               <div
                 key={n}
-                className="min-h-[250px] rounded-[24px] border border-[rgba(0,23,67,0.06)] bg-white/90 p-5 shadow-xs animate-pulse flex flex-col justify-between"
+                className="min-h-[212px] rounded-[14px] border border-[rgba(0,23,67,0.08)] bg-white p-5 animate-pulse motion-reduce:animate-none flex flex-col justify-between"
               >
-                <div className="flex justify-between">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="h-4 w-32 rounded bg-slate-200" />
                   <div className="h-5 w-20 rounded-full bg-slate-200" />
-                  <div className="h-5 w-16 rounded-full bg-slate-200" />
                 </div>
-                <div>
-                  <div className="h-7 w-44 rounded-lg bg-slate-200 mb-2" />
-                  <div className="h-4 w-28 rounded-md bg-slate-100" />
+                <div className="my-4 space-y-2">
+                  <div className="h-7 w-44 rounded-lg bg-slate-200" />
+                  <div className="h-4 w-32 rounded-md bg-slate-100" />
                 </div>
-                <div className="border-t border-dashed border-slate-100 pt-3 flex justify-between items-end">
+                <div className="border-t border-slate-100 pt-3 flex justify-between items-end">
                   <div className="space-y-1.5">
-                    <div className="h-3 w-16 rounded bg-slate-100" />
+                    <div className="h-3 w-20 rounded bg-slate-100" />
                     <div className="h-6 w-32 rounded-lg bg-slate-200" />
                   </div>
-                  <div className="h-8 w-20 rounded-full bg-slate-200" />
+                  <div className="h-4 w-24 rounded bg-slate-100" />
                 </div>
               </div>
             ))}
           </div>
         ) : auctions.length === 0 ? (
           /* Empty State */
-          <div className="mx-auto max-w-md rounded-[32px] border border-[rgba(0,23,67,0.08)] bg-white p-12 text-center shadow-[0_10px_35px_rgba(0,23,67,0.05)]">
-            <div className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-[#f1f3ff] text-[#001743]">
-              <Search size={28} />
+          <div className="mx-auto max-w-md rounded-2xl border border-[rgba(0,23,67,0.08)] bg-white p-8 sm:p-10 text-center">
+            <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-[#f1f3ff] text-[#001743]">
+              <Search size={24} aria-hidden="true" />
             </div>
-            <h3 className="text-base font-bold text-[#001743] mb-1.5">
+            <h2 className="text-base font-bold text-[#001743] mb-1.5">
               {debouncedKeyword
                 ? `Không có phiên đấu giá cho "${debouncedKeyword}"`
                 : "Không có phiên đấu giá nào phù hợp"}
-            </h3>
-            <p className="mx-auto max-w-xs text-xs text-slate-500 mb-5 leading-relaxed">
+            </h2>
+            <p className="mx-auto max-w-xs text-sm text-slate-500 mb-5 leading-relaxed">
               {debouncedKeyword
                 ? "Thử tìm kiếm với số thuê bao khác hoặc xóa bớt tiêu chí lọc."
                 : "Hiện tại chưa có phiên nào đáp ứng tất cả bộ lọc bạn chọn."}
             </p>
             <button
+              type="button"
               onClick={handleResetFilters}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-b from-[#0B2A6B] to-[#001743] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition-transform hover:-translate-y-0.5"
+              className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl bg-[#001743] hover:bg-[#00266B] px-5 text-sm font-semibold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
             >
-              <RotateCcw size={13} />
-              Xem toàn bộ các phiên
+              <RotateCcw size={14} aria-hidden="true" />
+              <span>Xem toàn bộ các phiên</span>
             </button>
           </div>
         ) : (
-          /* Cards Grid */
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          /* Cards Grid (3 cols desktop, 2 cols tablet, 1 col mobile) */
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {auctions.map((item) => (
-              <SimAuctionCard key={item.id} data={toCardData(item)} />
+              <SimAuctionCard key={item.id} data={toCardData(item, nowMs)} nowMs={nowMs} />
             ))}
           </div>
         )}
 
-        {/* ═══ 5. PAGINATION: SOFT NAVY PILLS ══════════════════ */}
+        {/* ═══ 5. PAGINATION ═══════════════════════════════════ */}
         {!loading && totalPages > 1 && (
-          <div className="mt-12 flex justify-center items-center gap-2">
+          <nav aria-label="Phân trang danh sách phiên đấu giá" className="mt-10 flex flex-wrap justify-center items-center gap-2">
             <button
+              type="button"
               onClick={() => setPageIndex((p) => Math.max(1, p - 1))}
               disabled={pageIndex <= 1}
-              className={`inline-flex items-center gap-1 rounded-full px-4 py-2 text-xs font-bold transition-all border ${pageIndex <= 1
+              className={`inline-flex h-10 min-h-[40px] items-center gap-1 rounded-xl border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25 ${
+                pageIndex <= 1
                   ? "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed"
-                  : "border-slate-200 bg-white text-[#001743] hover:bg-slate-50 shadow-xs cursor-pointer"
-                }`}
+                  : "border-slate-200 bg-white text-[#001743] hover:bg-slate-50 cursor-pointer"
+              }`}
             >
-              <ChevronLeft size={14} />
-              Trước
+              <ChevronLeft size={15} aria-hidden="true" />
+              <span>Trước</span>
             </button>
 
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => {
                 let pageNum: number;
                 if (totalPages <= 7) {
@@ -1135,14 +1087,19 @@ export default function AuctionsPage() {
                 } else {
                   pageNum = pageIndex - 3 + i;
                 }
+                const isCurrent = pageIndex === pageNum;
                 return (
                   <button
                     key={pageNum}
+                    type="button"
                     onClick={() => setPageIndex(pageNum)}
-                    className={`grid h-8 w-8 place-items-center rounded-full text-xs font-bold transition-all cursor-pointer ${pageIndex === pageNum
-                        ? "bg-[#001743] text-white shadow-xs"
-                        : "text-slate-600 hover:bg-slate-200/70"
-                      }`}
+                    aria-current={isCurrent ? "page" : undefined}
+                    aria-label={`Trang ${pageNum}`}
+                    className={`grid h-10 w-10 min-w-[40px] place-items-center rounded-xl text-sm font-semibold tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25 ${
+                      isCurrent
+                        ? "bg-[#001743] text-white"
+                        : "border border-transparent text-slate-600 hover:border-slate-200 hover:bg-white"
+                    }`}
                   >
                     {pageNum}
                   </button>
@@ -1151,20 +1108,21 @@ export default function AuctionsPage() {
             </div>
 
             <button
+              type="button"
               onClick={() => setPageIndex((p) => Math.min(totalPages, p + 1))}
               disabled={pageIndex >= totalPages}
-              className={`inline-flex items-center gap-1 rounded-full px-4 py-2 text-xs font-bold transition-all border ${pageIndex >= totalPages
+              className={`inline-flex h-10 min-h-[40px] items-center gap-1 rounded-xl border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25 ${
+                pageIndex >= totalPages
                   ? "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed"
-                  : "border-slate-200 bg-white text-[#001743] hover:bg-slate-50 shadow-xs cursor-pointer"
-                }`}
+                  : "border-slate-200 bg-white text-[#001743] hover:bg-slate-50 cursor-pointer"
+              }`}
             >
-              Sau
-              <ChevronRight size={14} />
+              <span>Sau</span>
+              <ChevronRight size={15} aria-hidden="true" />
             </button>
-          </div>
+          </nav>
         )}
-      </main>
-
+      </section>
     </div>
   );
 }

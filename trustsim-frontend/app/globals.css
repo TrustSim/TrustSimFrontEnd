@@ -909,20 +909,95 @@ body:has(.admin-shell) .ant-pagination-options-size-changer .ant-select-selectio
   min-width: 0;
 }
 
-.sim-auction-card-badges {
-  min-width: 0;
+/* ─── Phiếu SIM Card Geometry & Informative Motion (M1 · R4) ─── */
+.sim-phieu-shell {
+  border-radius: 14px;
+  padding: 1px;
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
 }
 
-@media (max-width: 520px) {
-  .sim-auction-card-header {
-    grid-template-columns: minmax(0, 1fr) !important;
-    row-gap: 8px !important;
-  }
+.sim-phieu-inner {
+  border-radius: 13px;
+  clip-path: polygon(0 0, calc(100% - 15.4px) 0, 100% 15.4px, 100% 100%, 0 100%);
+}
 
-  .sim-auction-card-status {
-    justify-self: start;
-    padding-right: 0 !important;
+@keyframes sim-price-tick {
+  0% {
+    opacity: 0.45;
+    transform: translateY(3px);
   }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sim-price-delta-in {
+  0% {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sim-price-value {
+  display: inline-block;
+  transition: color 210ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sim-price-value--changed {
+  animation: sim-price-tick 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sim-price-delta {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  animation: sim-price-delta-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sim-price-delta--up {
+  border-color: #a7f3d0;
+  background-color: #ecfdf5;
+  color: #047857;
+}
+
+.sim-price-delta--down {
+  border-color: #fde68a;
+  background-color: #fffbeb;
+  color: #b45309;
+}
+
+.sim-timeline-track {
+  position: relative;
+  height: 3px;
+  width: 100%;
+  background-color: #f1f5f9;
+  overflow: hidden;
+}
+
+.sim-timeline-fill {
+  height: 100%;
+  transition: width 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sim-timeline-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-50%);
+  background-color: #f59e0b;
+  transition: left 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .auction-desk-action .overflow-x-auto {
@@ -942,6 +1017,68 @@ body:has(.admin-shell) .ant-pagination-options-size-changer .ant-select-selectio
 @media (max-width: 480px) {
   .auction-desk-action .overflow-x-auto {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ─── Storefront & Card Reduced Motion (M1 · R4) ─────────── */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .badge-live::before,
+  .status-dot-live,
+  .animate-fade-up,
+  .animate-fade-in,
+  .animate-float,
+  .animate-pulse-cta,
+  .animate-shake,
+  .animate-sparkline,
+  .animate-breathe-red,
+  .sim-price-value--changed,
+  .sim-price-delta,
+  .sim-phieu-card .animate-pulse,
+  .sim-phieu-card .animate-spin,
+  .auctions-listing .animate-pulse,
+  .auctions-listing .animate-spin,
+  .auction-detail .animate-pulse,
+  .auction-detail .animate-spin {
+    animation: none !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .card,
+  .card:hover,
+  .elevation-card,
+  .elevation-card:hover,
+  .chart-card-3d,
+  .chart-card-3d:hover,
+  .btn-red,
+  .btn-red:hover,
+  .btn-outline,
+  .btn-outline:hover,
+  .sim-phieu-card,
+  .sim-phieu-card:hover,
+  .sim-phieu-card *,
+  .sim-price-value,
+  .sim-timeline-fill,
+  .sim-timeline-marker,
+  .auctions-listing *,
+  .auction-detail * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .card:hover,
+  .elevation-card:hover,
+  .chart-card-3d,
+  .chart-card-3d:hover,
+  .btn-red:hover,
+  .btn-outline:hover,
+  .sim-phieu-card:hover {
+    transform: none !important;
   }
 }
 

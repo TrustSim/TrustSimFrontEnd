@@ -90,7 +90,7 @@ export function AuctionGuideModal({ open, onClose, initialType = "participate" }
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-[#001743]/45 p-4" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[10050] flex items-center justify-center bg-[#001743]/45 p-4" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div className="max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-7" role="dialog" aria-modal="true" aria-labelledby="auction-guide-title">
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>

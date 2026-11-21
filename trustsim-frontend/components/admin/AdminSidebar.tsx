@@ -73,6 +73,7 @@ export const ADMIN_NAV_SECTIONS: NavSection[] = [
       { id: "documents", label: "Tài liệu & Chính sách", tab: "documents", icon: FileText },
       { id: "audit-logs", label: "Nhật ký kiểm toán", tab: "audit-logs", icon: ScrollText },
       { id: "disputes", label: "Khiếu nại", tab: "disputes", icon: AlertOctagon },
+      { id: "transfer-review", label: "Kiểm duyệt chuyển nhượng", tab: "transfer-review", icon: FileText },
       { id: "anomalies", label: "Giám sát AI Fraud", tab: "anomalies", icon: Bot },
       { id: "settings", label: "Cấu hình hệ thống", tab: "settings", icon: Settings },
     ],

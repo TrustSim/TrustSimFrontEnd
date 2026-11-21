@@ -98,13 +98,62 @@ export interface ContractPreviewDto {
   liquidationDeadline?: string | null;
 }
 
-export interface TransferProofDto {
+export interface TransferProofImageDto {
   id: string;
   imageUrl: string;
+  fileName?: string | null;
+  contentType?: string | null;
+  fileSizeBytes?: number | null;
+  sortOrder: number;
+}
+
+export interface TransferProofDto {
+  id: string;
+  auctionId?: string;
+  simTransferId?: string | null;
+  imageUrl?: string;
   description?: string | null;
   proofStatus: string;
-  verifiedAt: string;
+  verifiedByAdminId?: string | null;
+  verifiedAt?: string | null;
   createdDate: string;
+  proofType: 'SELLER_HANDOVER' | 'BUYER_RECEIPT' | string;
+  rejectionReason?: string | null;
+  submittedByUserId: string;
+  withdrawnAt?: string | null;
+  images: TransferProofImageDto[];
+}
+
+export interface PendingTransferReviewDto {
+  tradeId: string;
+  tradeTransactionCode: string;
+  simPhoneNumber: string;
+  sellerId: string;
+  sellerName: string;
+  buyerId: string;
+  buyerName: string;
+  escrowAmount: number;
+  simTransferStatus: string;
+  sellerProofs: TransferProofDto[];
+  buyerProofs: TransferProofDto[];
+  hasApprovedSeller: boolean;
+  hasApprovedBuyer: boolean;
+  createdDate: string;
+  liquidationDocumentUrl?: string | null;
+  auctionId?: string;
+  auctionCode?: string;
+  auctionType?: string;
+  auctionStatus?: string;
+  winningPrice?: number;
+  pendingSellerProofCount?: number;
+  pendingBuyerProofCount?: number;
+  pendingSellerImageCount?: number;
+  pendingBuyerImageCount?: number;
+}
+
+export interface ReviewSimTransferProofRequest {
+  isApproved: boolean;
+  rejectionReason?: string | null;
 }
 
 export interface SimTransferDetailsDto {
@@ -119,6 +168,8 @@ export interface SimTransferDetailsDto {
   isBuyer: boolean;
   canSubmitProof: boolean;
   canConfirmTransfer: boolean;
+  hasPendingSellerProof: boolean;
+  hasPendingBuyerProof: boolean;
   simPhoneNumber: string;
   proofs: TransferProofDto[];
   escrowAmount: number;

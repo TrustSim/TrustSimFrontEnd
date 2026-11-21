@@ -47,6 +47,7 @@ import { tradeService } from "@/services/tradeService";
 import { chatService } from "@/services/chatService";
 import { disputeService } from "@/services/disputeService";
 import type { DisputeTicketDto } from "@/types/dispute";
+import TransferEvidencePanel from './TransferEvidencePanel';
 import type {
   ContractPreviewDto,
   SimTransferDetailsDto,
@@ -121,7 +122,7 @@ function maskedName(value?: string | null) {
 function getActiveStage(trade: TradeTransactionDto, transfer: SimTransferDetailsDto | null) {
   if (trade.status === "Completed") return 3;
   if (trade.status === "PendingTransfer") {
-    return transfer?.proofs?.length || transfer?.canConfirmTransfer ? 3 : 2;
+    return transfer?.proofs?.some(proof => proof.proofType === 'SELLER_HANDOVER' && proof.proofStatus === 'APPROVED') ? 3 : 2;
   }
   if (trade.status === "PendingSignature") return 1;
   return 0;
@@ -237,6 +238,11 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible' && !busyAction) void loadData(true); }, 15000);
+    return () => window.clearInterval(timer);
+  }, [loadData, busyAction]);
 
   useEffect(() => {
     if (!contract?.isFullySigned || contract.documentPdfUrl || !trade) return;
@@ -544,6 +550,7 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
               onFileChange={selectProofFile}
               onDescriptionChange={setProofDescription}
               onSubmitProof={submitProof}
+              onRefresh={() => loadData(true)}
               onConfirm={() => setConfirmOpen(true)}
               onPreviewContract={() => openDocumentViewer("contract")}
             />
@@ -665,18 +672,6 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
               {trade.completedAt ? <InfoRow label="Hoàn tất" value={dateTime(trade.completedAt)} strong /> : null}
             </InfoCard>
 
-            {transfer?.proofs?.length ? (
-              <InfoCard title={`Chứng từ nhà mạng (${transfer.proofs.length})`} icon={<FileKey2 size={17} />}>
-                <div className="space-y-2">
-                  {transfer.proofs.map((proof) => (
-                    <a key={proof.id} href={proof.imageUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 hover:border-blue-300 hover:bg-blue-50/40">
-                      <div className="min-w-0"><div className="truncate text-xs font-bold text-slate-800">{proof.description || "Biên bản sang tên"}</div><div className="mt-0.5 text-[10px] text-slate-400">{dateTime(proof.createdDate)} · {proof.proofStatus}</div></div>
-                      <ExternalLink size={14} className="shrink-0 text-slate-400" />
-                    </a>
-                  ))}
-                </div>
-              </InfoCard>
-            ) : null}
           </aside>
         </div>
       </main>
@@ -695,6 +690,7 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
 }
 
 interface ActionPanelProps {
+  onRefresh: () => Promise<void>;
   trade: TradeTransactionDto;
   contract: ContractPreviewDto | null;
   transfer: SimTransferDetailsDto | null;
@@ -753,30 +749,7 @@ function CurrentActionPanel(props: ActionPanelProps) {
     return <section className="rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm"><div className="flex gap-4"><div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><CheckCircle2 size={24} /></div><div><p className="text-xs font-bold text-emerald-700">Hồ sơ đã tất toán</p><h2 className="mt-1 text-xl font-black text-[#001743]">SIM đã sang tên, Escrow đã giải ngân</h2><p className="mt-2 text-sm leading-6 text-slate-600">Bạn có thể tải hợp đồng và biên bản thanh lý trong bộ hồ sơ điện tử phía dưới.</p></div></div></section>;
   }
 
-  const hasProof = Boolean(transfer?.proofs?.length);
-  return (
-    <section className="rounded-2xl border border-cyan-200 bg-white p-5 shadow-sm sm:p-6">
-      <p className="text-xs font-bold text-cyan-700">{hasProof ? "Đang nghiệm thu" : "Việc cần làm tiếp theo"}</p>
-      <h2 className="mt-1 text-xl font-black text-[#001743]">{hasProof ? "Buyer kiểm tra SIM và xác nhận bàn giao" : "Hoàn tất sang tên tại nhà mạng"}</h2>
-      <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{hasProof ? "Kiểm tra SIM có sóng và thông tin chính chủ trước khi xác nhận. Xác nhận sẽ phát hành biên bản thanh lý và giải ngân Escrow." : "Buyer và Seller phối hợp tại điểm giao dịch nhà mạng. Sau khi hoàn tất, Seller nộp ảnh biên bản để bắt đầu thời hạn nghiệm thu."}</p>
-
-      {props.isSeller && transfer?.canSubmitProof ? (
-        <div className="mt-5 grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-[1fr_auto] sm:items-end">
-          <div className="space-y-3">
-            <label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-700">Ảnh biên bản từ nhà mạng</span><input ref={props.fileInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => props.onFileChange(event.target.files?.[0] ?? null)} className="block w-full rounded-xl border border-slate-300 bg-white text-xs text-slate-600 file:mr-3 file:border-0 file:bg-[#001743] file:px-4 file:py-2.5 file:font-bold file:text-white" /></label>
-            <label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-700">Ghi chú</span><input value={props.proofDescription} onChange={(event) => props.onDescriptionChange(event.target.value)} placeholder="Ví dụ: Biên bản sang tên tại Viettel Quận 1" className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
-          </div>
-          <button type="button" onClick={props.onSubmitProof} disabled={!props.proofFile || props.busyAction === "proof"} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#001743] px-5 py-3 text-xs font-bold text-white hover:bg-[#00245f] disabled:bg-slate-300">{props.busyAction === "proof" ? <LoaderCircle size={15} className="animate-spin" /> : <Upload size={15} />} Nộp biên bản</button>
-        </div>
-      ) : null}
-
-      {props.isBuyer && transfer?.canConfirmTransfer ? (
-        <div className="mt-5 flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 sm:flex-row sm:items-center"><div className="flex gap-3"><ShieldCheck className="mt-0.5 shrink-0 text-emerald-700" size={20} /><div><div className="text-sm font-bold text-emerald-950">Biên bản đã được Seller nộp</div><div className="mt-1 text-xs leading-5 text-emerald-800">Chỉ xác nhận sau khi SIM hoạt động và nhà mạng đã cập nhật đúng chính chủ.</div></div></div><button type="button" onClick={props.onConfirm} className="shrink-0 rounded-xl bg-emerald-700 px-5 py-3 text-xs font-bold text-white hover:bg-emerald-800">Xác nhận đã nhận SIM</button></div>
-      ) : null}
-
-      {!transfer?.canSubmitProof && !transfer?.canConfirmTransfer ? <div className="mt-5 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600"><Clock3 size={18} className="shrink-0 text-slate-400" /> Đang chờ bên có trách nhiệm hoàn tất bước tiếp theo.</div> : null}
-    </section>
-  );
+  return <TransferEvidencePanel tradeId={trade.id} transfer={transfer} onRefresh={props.onRefresh} />;
 }
 
 function SignerState({ label, signed, at }: { label: string; signed?: boolean; at?: string | null }) {

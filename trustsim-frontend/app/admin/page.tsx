@@ -17,6 +17,7 @@ import { AdminAuditLogsTab } from "@/components/admin/AdminAuditLogsTab";
 import { AdminFinancialActivityTab } from "@/components/admin/AdminFinancialActivityTab";
 import { AdminAnomaliesTab } from "@/components/admin/AdminAnomaliesTab";
 import ChatWorkspace from "@/components/chat/ChatWorkspace";
+import AdminTransferReviewTab from "@/components/admin/AdminTransferReviewTab";
 import ImportExportBar from "@/components/admin/ImportExportBar";
 import { ExcelColumnDef } from "@/services/excelService";
 import { auctionService, type AuctionDto } from "@/services/auctionService";
@@ -1063,6 +1064,7 @@ export default function AdminControlCenter() {
       {currentTab === "staff" && <AdminStaffTab />}
       {currentTab === "users" && <AdminCustomersTab />}
       {currentTab === "disputes" && <AdminDisputesTab />}
+      {currentTab === "transfer-review" && <AdminTransferReviewTab />}
       {currentTab === "documents" && <AdminDocumentsTab />}
       {currentTab === "audit-logs" && <AdminAuditLogsTab />}
       {currentTab === "ledger" && <AdminLedgerTab />}

@@ -7,6 +7,8 @@ import type {
   LiquidationPreviewDto,
   SignContractResultDto,
   SimTransferDetailsDto,
+  PendingTransferReviewDto,
+  ReviewSimTransferProofRequest,
   VerifyContractIntegrityResponse,
 } from "@/types/trade";
 import type { PagedResult } from "@/types/common";
@@ -126,6 +128,25 @@ export const tradeService = {
   },
 
   /** Người bán nộp biên bản / bằng chứng sang tên SIM */
+  async submitProofBatch(tradeId: string, files: File[], proofType: 'SELLER_HANDOVER' | 'BUYER_RECEIPT', description: string, idempotencyKey: string, onProgress?: (percent: number) => void): Promise<SimTransferDetailsDto> {
+    const form = new FormData();
+    files.forEach(file => form.append('Files', file));
+    form.append('ProofType', proofType);
+    form.append('Description', description);
+    form.append('IdempotencyKey', idempotencyKey);
+    const response = await apiClient.post(`/api/SimTransfers/${tradeId}/proofs`, form, {
+      onUploadProgress: event => { if (event.total) onProgress?.(Math.round(event.loaded * 100 / event.total)); },
+    });
+    if (response.data.success && response.data.data) return response.data.data;
+    throw new Error(response.data.message || 'Không thể nộp hồ sơ.');
+  },
+
+  async withdrawProof(proofId: string): Promise<SimTransferDetailsDto> {
+    const response = await apiFetch<SimTransferDetailsDto>(`/SimTransfers/proofs/${proofId}/withdraw`, { method: 'POST' });
+    if (response.success && response.data) return response.data;
+    throw new Error(response.message || 'Không thể thu hồi hồ sơ.');
+  },
+
   async submitTransferProof(
     tradeId: string,
     imageUrl: string,
@@ -137,6 +158,37 @@ export const tradeService = {
     });
     if (res.data) return res.data;
     throw new Error(res.message || "Không thể gửi biên bản sang tên");
+  },
+
+  /** [Admin / Consultant] Lấy danh sách giao dịch có hồ sơ bằng chứng sang tên SIM chờ duyệt */
+  async adminGetPendingTransferReviews(params?: {
+    auctionId?: string;
+    keyword?: string;
+  }): Promise<PendingTransferReviewDto[]> {
+    const res = await apiFetch<PendingTransferReviewDto[]>(
+      withQuery("/SimTransfers/admin/pending-reviews", {
+        auctionId: params?.auctionId,
+        keyword: params?.keyword,
+      })
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể tải danh sách hồ sơ chờ kiểm duyệt");
+  },
+
+  /** [Admin / Consultant] Duyệt hoặc từ chối một bộ bằng chứng chuyển nhượng SIM */
+  async reviewTransferProof(
+    transferProofId: string,
+    payload: ReviewSimTransferProofRequest
+  ): Promise<SimTransferDetailsDto> {
+    const res = await apiFetch<SimTransferDetailsDto>(
+      `/SimTransfers/admin/proofs/${encodeURIComponent(transferProofId)}/review`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể xử lý kiểm duyệt bộ bằng chứng");
   },
 
   /** Người mua xác nhận đã nhận SIM chính chủ, hoàn tất giải ngân tiền ký quỹ */
