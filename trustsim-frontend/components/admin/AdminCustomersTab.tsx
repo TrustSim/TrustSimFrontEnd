@@ -353,6 +353,7 @@ export function AdminCustomersTab() {
           <div>
             <div className="flex flex-wrap items-center gap-2.5 min-w-0">
               <h1 className="text-base font-bold text-[#001743]">Quản Trị Khách Hàng &amp; Giám Sát Tài Khoản Ký Quỹ</h1>
+              <a href="/admin/kyc" className="inline-flex min-h-11 items-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-[#001743]">Đối soát eKYC</a>
               <span className="admin-page-badge shrink-0">{totalCount} khách hàng</span>
             </div>
             <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-500">

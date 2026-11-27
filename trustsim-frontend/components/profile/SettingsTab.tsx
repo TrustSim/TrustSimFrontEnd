@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { ekycService } from "@/services/ekycService";
 import { authService } from "@/services/authService";
 import { AuthResponseDto, UserProfileDto } from "@/types/auth";
 import { ToastMessage } from "@/components/ui/Toast";
@@ -14,6 +15,7 @@ interface SettingsTabProps {
 }
 
 export default function SettingsTab({ user, profile, addToast }: SettingsTabProps) {
+  const identityLocked = ekycService.isVerified(profile?.verificationStatus);
   const [fullName, setFullName] = useState(profile?.fullName || user?.fullName || "");
   const [phoneNumber, setPhoneNumber] = useState(profile?.phoneNumber || user?.phoneNumber || "");
   const [identityNumber, setIdentityNumber] = useState(profile?.identityNumber || "");
@@ -151,6 +153,7 @@ export default function SettingsTab({ user, profile, addToast }: SettingsTabProp
           </div>
 
           <form onSubmit={handleUpdateProfile} className="space-y-2.5">
+            {identityLocked && <p className="rounded-lg bg-blue-50 p-3 text-xs text-blue-900">Thông tin định danh đã xác minh được bảo vệ. Liên hệ hỗ trợ nếu cần điều chỉnh giấy tờ.</p>}
             <div>
               <label className="block text-[11px] font-bold text-[#001743] mb-1">
                 Họ và tên
@@ -158,6 +161,7 @@ export default function SettingsTab({ user, profile, addToast }: SettingsTabProp
               <input
                 type="text"
                 value={fullName}
+                readOnly={identityLocked}
                 onChange={(e) => setFullName(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10 outline-none transition-all font-medium"
                 placeholder="Nhập họ và tên đầy đủ"
@@ -184,6 +188,7 @@ export default function SettingsTab({ user, profile, addToast }: SettingsTabProp
               <input
                 type="text"
                 value={identityNumber}
+                readOnly={identityLocked}
                 onChange={(e) => setIdentityNumber(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10 outline-none transition-all font-mono tabular-nums font-medium"
                 placeholder="12 chữ số CCCD"
@@ -197,6 +202,7 @@ export default function SettingsTab({ user, profile, addToast }: SettingsTabProp
               <input
                 type="text"
                 value={address}
+                readOnly={identityLocked}
                 onChange={(e) => setAddress(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10 outline-none transition-all font-medium"
                 placeholder="Địa chỉ liên hệ và nhận hợp đồng"

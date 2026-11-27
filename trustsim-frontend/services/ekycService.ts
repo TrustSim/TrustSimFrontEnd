@@ -24,12 +24,17 @@ export interface IdentityVerificationDto {
   verificationMethod?: string;
   verificationStatus: VerificationStatus;
   rejectionReason?: string;
+  userConfirmedAt?: string;
+  reviewExpiresAt?: string;
   submittedAt: string;
   verifiedAt?: string;
   verifiedByUserName?: string;
 }
 
+export interface EkycReviewedData { fullName: string; identityNumber: string; dateOfBirth: string; address: string; }
 export interface EkycVerificationResultDto {
+  reviewVersion: string;
+  reviewExpiresAt?: string;
   verificationId: string;
   userProfileId: string;
   verificationStatus: VerificationStatus;
@@ -62,13 +67,13 @@ export const ekycService = {
     throw new Error(res.message || "Gửi hồ sơ eKYC không thành công.");
   },
 
-  /** Pha 2: chỉ gửi intent key, backend tự đọc dữ liệu OCR đã lưu để cập nhật hồ sơ. */
-  async confirmEkyc(verificationId: string): Promise<boolean> {
-    const res = await apiFetch<boolean>("/Users/kyc/confirm-ekyc", {
+  /** Seal the reviewed assertions; verification remains a backend decision. */
+  async confirmEkyc(verificationId: string, expectedVersion: string, reviewedData: EkycReviewedData): Promise<{ verificationStatus: VerificationStatus }> {
+    const res = await apiFetch<{ verificationStatus: VerificationStatus }>("/Users/kyc/confirm-ekyc", {
       method: "POST",
-      body: JSON.stringify({ verificationId }),
+      body: JSON.stringify({ verificationId, expectedVersion, reviewedData, accepted: true }),
     });
-    if (res.success) return res.data ?? true;
+    if (res.success && res.data) return res.data;
     throw new Error(res.message || "Không thể xác nhận hồ sơ eKYC.");
   },
 

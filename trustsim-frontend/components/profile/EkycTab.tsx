@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { ekycService, EkycVerificationResultDto, IdentityVerificationDto } from "@/services/ekycService";
+import EkycReviewForm from "./EkycReviewForm";
+import { type EkycReviewedData, ekycService, EkycVerificationResultDto, IdentityVerificationDto } from "@/services/ekycService";
 import { ToastMessage } from "@/components/ui/Toast";
 import { ProfileIcons as Icons } from "./ProfileIcons";
 
@@ -60,7 +61,7 @@ export default function EkycTab({
 
   // Determine raw status
   const rawStatus = kycStatus?.verificationStatus;
-  const isPending = rawStatus === 0 || rawStatus === "PENDING_VERIFICATION";
+  const isPending = (rawStatus === 0 || rawStatus === "PENDING_VERIFICATION") && (!kycStatus?.reviewExpiresAt || !!kycStatus?.userConfirmedAt);
   const isRejected = rawStatus === 2 || rawStatus === "REJECTED";
 
   return (
@@ -839,16 +840,16 @@ function EkycWizardModal({
     }
   };
 
-  const handleConfirmEkyc = async () => {
+  const handleConfirmEkyc = async (data: EkycReviewedData) => {
     if (!analysisResult?.verificationId) return;
     setConfirming(true);
     setErrorDetails(null);
     try {
-      await ekycService.confirmEkyc(analysisResult.verificationId);
+      const result = await ekycService.confirmEkyc(analysisResult.verificationId, analysisResult.reviewVersion, data);
       addToast({
         type: "success",
-        title: "Xác thực eKYC thành công",
-        message: "Hồ sơ định danh và chữ ký số của bạn đã được kích hoạt.",
+        title: ekycService.isVerified(result.verificationStatus) ? "Đã xác thực danh tính" : "Đã gửi hồ sơ đối soát",
+        message: ekycService.isVerified(result.verificationStatus) ? "Thông tin định danh đã được xác minh." : "Hồ sơ đang chờ chuyên viên kiểm tra. Thông tin định danh chính thức chưa thay đổi.",
       });
       onSuccess();
     } catch (err: any) {
@@ -1199,37 +1200,7 @@ function EkycWizardModal({
             </div>
           )}
 
-          {analysisResult && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              <div style={{ padding: 16, borderRadius: 8, background: "#F0FDF4", border: "1px solid #BBF7D0" }}>
-                <h4 style={{ margin: 0, color: "#166534", fontSize: 15, fontWeight: 800 }}>
-                  AI đã phân tích hồ sơ — vui lòng kiểm tra trước khi xác nhận
-                </h4>
-                <p style={{ margin: "6px 0 0", color: "#4B5563", fontSize: 12.5, lineHeight: 1.6 }}>
-                  Bước xác nhận chỉ gửi mã hồ sơ <strong>{analysisResult.verificationId}</strong>. Dữ liệu cá nhân bên dưới được backend đọc từ kết quả OCR đã lưu và không thể bị sửa trên trình duyệt.
-                </p>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
-                {[
-                  ["Họ và tên", analysisResult.extractedFullName || "Chưa nhận diện"],
-                  ["Số CCCD", analysisResult.extractedIdentityNumber || "Chưa nhận diện"],
-                  ["Ngày sinh", analysisResult.extractedDateOfBirth ? new Date(analysisResult.extractedDateOfBirth).toLocaleDateString("vi-VN") : "Chưa nhận diện"],
-                  ["Độ tương đồng khuôn mặt", `${Number(analysisResult.faceSimilarityScore || 0).toFixed(2)}%`],
-                ].map(([label, value]) => (
-                  <div key={label} style={{ padding: "12px 14px", border: "1px solid #E5E7EB", borderRadius: 8, background: "#FFFFFF" }}>
-                    <div style={{ fontSize: 11, color: "#6B7280", fontWeight: 700, textTransform: "uppercase" }}>{label}</div>
-                    <div style={{ marginTop: 5, fontSize: 14, color: "#001743", fontWeight: 800 }}>{value}</div>
-                  </div>
-                ))}
-              </div>
-
-              <div style={{ padding: "12px 14px", border: "1px solid #E5E7EB", borderRadius: 8, background: "#F8FAFC" }}>
-                <div style={{ fontSize: 11, color: "#6B7280", fontWeight: 700, textTransform: "uppercase" }}>Địa chỉ thường trú</div>
-                <div style={{ marginTop: 5, fontSize: 13, color: "#001743", fontWeight: 700 }}>{analysisResult.extractedAddress || "Chưa nhận diện"}</div>
-              </div>
-            </div>
-          )}
+          {analysisResult && <EkycReviewForm key={analysisResult.verificationId} result={analysisResult} frontPreview={frontPreview} backPreview={backPreview} busy={confirming} onSubmit={handleConfirmEkyc} />}
 
           {!analysisResult && step === 1 && (
             <div>
@@ -1687,16 +1658,7 @@ function EkycWizardModal({
               >
                 ← Kiểm tra lại ảnh
               </button>
-              <button
-                type="button"
-                disabled={confirming}
-                onClick={handleConfirmEkyc}
-                className="btn-red"
-                style={{ padding: "9px 24px", fontSize: 13, fontWeight: 700, borderRadius: 6, display: "flex", alignItems: "center", gap: 6, opacity: confirming ? 0.6 : 1 }}
-              >
-                <Icons.ShieldCheck size={16} />
-                {confirming ? "Đang xác nhận..." : "Thông tin chính xác — Xác nhận eKYC"}
-              </button>
+
             </>
           )}
 
