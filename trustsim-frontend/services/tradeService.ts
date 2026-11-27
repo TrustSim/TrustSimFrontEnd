@@ -14,6 +14,19 @@ import type {
 import type { PagedResult } from "@/types/common";
 import { withQuery } from "./queryParams";
 
+export interface SmartCaStatus {
+  isEkycVerified: boolean;
+  hasSmartCaCertificate: boolean;
+  activeCertificate: { serialNumber: string; serviceName: string; certStatus: string } | null;
+}
+
+export interface SmartCaSignRequest {
+  tranCode: string;
+  deepLinkUrl: string;
+  expiredInSeconds: number;
+  isCompletedImmediately: boolean;
+}
+
 const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function getTradeFilterQuery(filter: TradeFilter) {
@@ -35,6 +48,32 @@ function getTradeFilterQuery(filter: TradeFilter) {
 }
 
 export const tradeService = {
+  async getSmartCaStatus(): Promise<SmartCaStatus> {
+    const res = await apiFetch<SmartCaStatus>("/Users/me/smartca-status");
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể kiểm tra chứng thư SmartCA");
+  },
+
+  async initiateSmartCaSign(tradeId: string): Promise<SmartCaSignRequest> {
+    const res = await apiFetch<SmartCaSignRequest>(`/Contracts/${tradeId}/smartca/sign`, {
+      method: "POST", body: JSON.stringify({}),
+    });
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể gửi yêu cầu ký SmartCA");
+  },
+
+  async getPendingSmartCaSign(tradeId: string): Promise<SmartCaSignRequest | null> {
+    const res = await apiFetch<SmartCaSignRequest | null>(`/Contracts/${tradeId}/smartca/pending`);
+    return res.data ?? null;
+  },
+
+  async checkSmartCaSign(tradeId: string, tranCode: string): Promise<SignContractResultDto> {
+    const res = await apiFetch<SignContractResultDto>(
+      `/Contracts/${tradeId}/smartca/sign/${encodeURIComponent(tranCode)}/check`, { method: "POST" }
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "SmartCA chưa xác nhận chữ ký");
+  },
   /** Lấy danh sách giao dịch chuyển nhượng / ký quỹ của tôi */
   async getMyTrades(filter: TradeFilter = {}): Promise<PagedResult<TradeTransactionDto>> {
     const res = await apiFetch<PagedResult<TradeTransactionDto>>(

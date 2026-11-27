@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import SimAuctionCard, { SimAuctionCardData } from "@/components/ui/SimAuctionCard";
+import AuctionAlertManager from "@/components/auction/AuctionAlertManager";
 import { AuctionGuideModal } from "@/components/auction/AuctionGuide";
 import { auctionService, AuctionDto } from "@/services/auctionService";
 import { auctionHubService } from "@/services/auctionHubService";
@@ -83,6 +84,9 @@ function toCardData(item: AuctionDto, nowMs?: number): SimAuctionCardData {
     bidCount: item.totalBids ?? 0,
     startTime: item.startAt,
     endTime: item.endAt,
+    registrationStartTime: item.registrationStartAt,
+    registrationEndTime: item.registrationEndAt,
+    cancelled: String(item.auctionStatus).toUpperCase() === "CANCELLED",
     minBidStep: item.minBidStep,
     maxStepMultiplier: item.maxStepMultiplier,
     extensionDurationSeconds: item.extensionDurationSeconds,
@@ -571,6 +575,12 @@ export default function AuctionsPage() {
       </section>
 
       {/* ═══ 2. FILTER BAR (ROW 1: SEARCH + STATUS + FILTER TOGGLE) ═══ */}
+      <div className="mx-auto max-w-[1180px] px-4 pb-3"><AuctionAlertManager initial={{
+        carrierId: carrierFilter === 'all' ? null : carrierFilter,
+        categoryId: categoryFilter === 'all' ? null : categoryFilter,
+        auctionType: typeFilter === 'all' ? null : typeFilter === 'english' ? 0 : 1,
+        minPrice: selectedPrice.min, maxPrice: selectedPrice.max,
+      }} /></div>
       <section className="sticky top-[68px] z-30 px-3 sm:px-6 py-2.5 backdrop-blur-xl bg-[#F7F8FD]/90 border-b border-[rgba(0,23,67,0.06)]">
         <div ref={filterToolbarRef} className="mx-auto max-w-[1180px] space-y-2.5">
           {/* Row 1: Search Input + Status Tabs + Expandable Filter Toggle */}

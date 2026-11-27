@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Users } from "lucide-react";
 import AuctionHelpPopover from "./AuctionHelpPopover";
+import SimNumber from "./SimNumber";
 
 export interface SimAuctionCardData {
   id: string;
@@ -29,6 +30,9 @@ export interface SimAuctionCardData {
   dutchDecreaseAmount?: number;
   dutchDecreaseIntervalSeconds?: number;
   reservePrice?: number;
+  registrationStartTime?: string;
+  registrationEndTime?: string;
+  cancelled?: boolean;
 }
 
 export interface SimAuctionCardProps {
@@ -56,16 +60,6 @@ function resolveCarrierInfo(rawCarrier?: string): { dot: string; label: string }
   };
 }
 
-function formatSimNumber(raw: string): string {
-  const digits = (raw || "").replace(/\D/g, "");
-  if (digits.length === 10) {
-    return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7, 10)}`;
-  }
-  if (digits.length === 11) {
-    return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7, 11)}`;
-  }
-  return raw?.trim() || "---";
-}
 
 function parseMs(value?: Date | string): number | null {
   if (!value) return null;
@@ -148,7 +142,10 @@ export const SimAuctionCard: React.FC<SimAuctionCardProps> = ({ data, nowMs }) =
           ? "Đấu giá kín"
           : null;
 
-  const formattedSim = formatSimNumber(data.simNumber);
+  const registrationStartMs = parseMs(data.registrationStartTime);
+  const registrationEndMs = parseMs(data.registrationEndTime);
+  const registrationOpen = resolvedStatus === "upcoming" && effectiveNowMs !== null && registrationStartMs !== null && registrationEndMs !== null && effectiveNowMs >= registrationStartMs && effectiveNowMs < registrationEndMs;
+  const registrationClosed = resolvedStatus === "upcoming" && effectiveNowMs !== null && registrationEndMs !== null && effectiveNowMs >= registrationEndMs;
 
   // Real-data-only metadata (no "SIM VIP" or "Mã: ..." fallback)
   const rawCategory = data.rhythmName || data.category || data.featuredReason;
@@ -174,10 +171,13 @@ export const SimAuctionCard: React.FC<SimAuctionCardProps> = ({ data, nowMs }) =
     displayPrice = data.startPrice ?? data.currentPrice;
     secondaryPriceNote = null;
     timeLabel = formatStartTimeLabel(startMs, effectiveNowMs);
+    if (registrationOpen) timeLabel = `Hạn đăng ký: ${new Date(registrationEndMs!).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}`;
+    else if (!registrationClosed && registrationStartMs !== null) timeLabel = `Mở đăng ký: ${new Date(registrationStartMs).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}`;
   } else if (resolvedStatus === "live") {
     priceLabel = "Giá hiện tại";
     displayPrice = data.currentPrice;
     if (data.type === "dutch") {
+      priceLabel = "Giá mua hiện tại";
       if (data.dutchIsFloorReached) {
         secondaryPriceNote = "Đã chạm giá sàn";
       } else if (typeof data.dutchNextPrice === "number" && data.dutchNextPrice > 0) {
@@ -189,6 +189,11 @@ export const SimAuctionCard: React.FC<SimAuctionCardProps> = ({ data, nowMs }) =
       secondaryPriceNote = `Khởi điểm: ${data.startPrice.toLocaleString("vi-VN")} ₫`;
     }
     timeLabel = formatLiveRemainingLabel(endMs, effectiveNowMs);
+    if (data.type === "dutch" && !data.dutchIsFloorReached && effectiveNowMs !== null && startMs !== null && endMs !== null && (data.dutchDecreaseIntervalSeconds ?? 0) > 0) {
+      const interval = data.dutchDecreaseIntervalSeconds! * 1000;
+      const nextDrop = startMs + (Math.floor((effectiveNowMs - startMs) / interval) + 1) * interval;
+      if (nextDrop < endMs) timeLabel = `Giảm tiếp: ${new Date(nextDrop).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+    }
   } else {
     const hasFinalPrice = typeof data.finalPrice === "number" && data.finalPrice > 0;
     const hasBids = typeof data.bidCount === "number" && data.bidCount > 0;
@@ -202,6 +207,11 @@ export const SimAuctionCard: React.FC<SimAuctionCardProps> = ({ data, nowMs }) =
     timeLabel = "Đã kết thúc";
   }
 
+  if (data.cancelled) {
+    priceLabel = "Giá khởi điểm";
+    displayPrice = data.startPrice ?? data.currentPrice;
+    secondaryPriceNote = null;
+  }
   const hasNumericPrice = typeof displayPrice === "number" && Number.isFinite(displayPrice);
   const formattedDisplayPrice = hasNumericPrice ? displayPrice.toLocaleString("vi-VN") : "---";
 
@@ -225,7 +235,7 @@ export const SimAuctionCard: React.FC<SimAuctionCardProps> = ({ data, nowMs }) =
       prevPriceRef.current = displayPrice;
       setPriceDelta(diff);
       setIsPriceUpdating(true);
-      const tHighlight = setTimeout(() => setIsPriceUpdating(false), 210);
+      const tHighlight = setTimeout(() => setIsPriceUpdating(false), 600);
       const tDelta = setTimeout(() => setPriceDelta(null), 2400);
       return () => {
         clearTimeout(tHighlight);
@@ -273,7 +283,7 @@ export const SimAuctionCard: React.FC<SimAuctionCardProps> = ({ data, nowMs }) =
   }
 
   const statusBadgeLabel =
-    resolvedStatus === "live" ? "Đang diễn ra" : resolvedStatus === "upcoming" ? "Sắp mở" : "Đã kết thúc";
+    data.cancelled ? "Đã hủy" : resolvedStatus === "live" ? "Đang diễn ra" : registrationOpen ? "Đang nhận đăng ký" : registrationClosed ? "Đã đóng đăng ký" : resolvedStatus === "upcoming" ? "Sắp mở đăng ký" : "Đã kết thúc";
   const statusBadgeClass =
     resolvedStatus === "live"
       ? "inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700"
@@ -292,13 +302,14 @@ export const SimAuctionCard: React.FC<SimAuctionCardProps> = ({ data, nowMs }) =
   }`;
 
   return (
-    <article className="sim-phieu-card group/card relative flex min-h-[212px] flex-col justify-between transition-transform duration-200 ease-out hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+    <article className="sim-phieu-card group/card relative rounded-2xl shadow-[0_4px_16px_rgba(0,23,67,.05)] hover:shadow-[0_12px_26px_rgba(0,23,67,.09)] flex min-h-[212px] flex-col justify-between transition-transform duration-200 ease-out hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
       {/* Layer 0: Visual Phiếu SIM shell (chamfered 1px border + bg-white + bottom timeline bar) */}
       <div
         aria-hidden="true"
         className="sim-phieu-shell pointer-events-none absolute inset-0 bg-[#E2E7F2] transition-colors duration-200 group-hover/card:bg-[#4C5FD5] group-focus-within/card:bg-[#4C5FD5] motion-reduce:transition-none"
       >
         <div className="sim-phieu-inner relative h-full w-full overflow-hidden bg-white">
+          <div className="absolute inset-x-0 top-0 h-[3px] bg-[#001743]" />
           <div className="sim-timeline-track absolute inset-x-0 bottom-0">
             {timelineProgressPct > 0 && (
               <div
@@ -357,7 +368,7 @@ export const SimAuctionCard: React.FC<SimAuctionCardProps> = ({ data, nowMs }) =
               href={`/auctions/${data.id}`}
               className="sim-card-link inline-block font-sans text-[24px] leading-[1.15] font-extrabold tracking-[-0.02em] text-[#001743] tabular-nums transition-colors duration-150 group-hover/card:text-[#0b2a6b] after:absolute after:inset-0 after:z-0 after:rounded-[14px] after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[#4C5FD5] focus-visible:after:ring-offset-2 motion-reduce:transition-none"
             >
-              {formattedSim}
+              <SimNumber value={data.simNumber} />
             </Link>
           </h3>
 
@@ -405,8 +416,13 @@ export const SimAuctionCard: React.FC<SimAuctionCardProps> = ({ data, nowMs }) =
           </div>
 
           <div className="shrink-0 text-right">
-            <span className="block text-[12px] font-medium text-slate-500 tabular-nums">{timeLabel}</span>
+            <span className="block max-w-36 text-[12px] font-medium text-slate-500 tabular-nums">{data.cancelled ? "Phiên đã hủy" : timeLabel}</span>
           </div>
+        </div>
+        <div className="mt-3 flex justify-end">
+          <Link href={`/auctions/${data.id}`} className="relative z-10 inline-flex min-h-11 items-center justify-center rounded-lg bg-[#001743] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#153569] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 motion-reduce:transition-none" aria-label={`${data.cancelled ? "Xem phiên" : resolvedStatus === "live" ? "Vào phiên" : registrationOpen ? "Xem và đăng ký" : resolvedStatus === "ended" ? "Xem kết quả" : "Xem phiên"} ${data.simNumber}`}>
+            {data.cancelled ? "Xem phiên" : resolvedStatus === "live" ? "Vào phiên" : registrationOpen ? "Xem & đăng ký" : resolvedStatus === "ended" ? "Xem kết quả" : "Xem phiên"}
+          </Link>
         </div>
       </div>
     </article>

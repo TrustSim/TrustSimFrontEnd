@@ -43,6 +43,8 @@ export interface AuctionDto {
   simNumberId: string;
   simPhoneNumber: string;
   carrierName: string;
+  carrierId?: string | null;
+  categoryIds?: string[];
   totalParticipants: number;
   totalBids: number;
   minBidStep: number;

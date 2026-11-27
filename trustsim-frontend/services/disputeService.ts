@@ -7,8 +7,33 @@ import type {
 } from "@/types/dispute";
 import type { PagedResult } from "@/types/common";
 import { withQuery } from "./queryParams";
+import type { DisputeEligibility, DisputeEvent, DisputeHold, DisputeMutation } from "@/types/dispute";
+import type { ApiResponse } from "@/types/auth";
+
+async function request<T>(path: string, body?: unknown): Promise<T> {
+  // Keep the structured 409 response available to the caller (apiFetch strips data on errors).
+  const res = await apiClient.request<ApiResponse<T>>({ url: `/api/Disputes${path}`, method: body === undefined ? "GET" : "POST", data: body });
+  if (!res.data.success || res.data.data === undefined) throw new Error(res.data.message || "Không thể xử lý hồ sơ.");
+  return res.data.data;
+}
 
 export const disputeService = {
+  eligibility: (tradeId: string) => request<DisputeEligibility>(`/eligibility?tradeId=${encodeURIComponent(tradeId)}`),
+  queue: (view: string, pageIndex = 1, keyword = "") => request<PagedResult<DisputeTicketDto>>(`/admin/reviews?view=${view}&pageIndex=${pageIndex}&pageSize=20&keyword=${encodeURIComponent(keyword)}`),
+  detail: (id: string, staff = false) => request<DisputeTicketDto>(`${staff ? "/admin/reviews" : ""}/${id}`),
+  events: (id: string, staff = false, pageIndex = 1) => request<PagedResult<DisputeEvent>>(`${staff ? "/admin/reviews" : ""}/${id}/events?pageIndex=${pageIndex}&pageSize=20`),
+  mutate: (id: string, action: string, body: DisputeMutation) => request<DisputeTicketDto>(`/admin/reviews/${id}/${action}`, body),
+  open: (id: string, openRequestId: string) => request<DisputeTicketDto>(`/admin/reviews/${id}/open`, { openRequestId }),
+  attach: (id: string, body: DisputeMutation) => request<DisputeTicketDto>(`/${id}/proofs`, body),
+  holds: (pageIndex = 1) => request<PagedResult<DisputeHold>>(`/admin/holds?pageIndex=${pageIndex}&pageSize=20`),
+  resume: (hold: DisputeHold, reason: string) => request<DisputeHold>(`/admin/holds/${hold.id}/resume`, { expectedVersion: hold.version, reason }),
+  async upload(tradeId: string, file: File): Promise<string> {
+    const form = new FormData(); form.append("tradeId", tradeId); form.append("file", file);
+    return (await request<{ assetId: string }>("/evidence-uploads", form)).assetId;
+  },
+  async evidence(id: string, assetId: string): Promise<Blob> {
+    return (await apiClient.get<Blob>(`/api/Disputes/${id}/proofs/${assetId}/content`, { responseType: "blob" })).data;
+  },
   /** Lấy danh sách khiếu nại tranh chấp (có phân trang và lọc theo trạng thái) */
   async getDisputes(filter: DisputeFilter = {}): Promise<PagedResult<DisputeTicketDto>> {
     const res = await apiFetch<PagedResult<DisputeTicketDto>>(
@@ -32,22 +57,12 @@ export const disputeService = {
 
   /** Tạo yêu cầu khiếu nại / mở tranh chấp giao dịch */
   async createDispute(data: CreateDisputeRequest): Promise<DisputeTicketDto> {
-    const res = await apiFetch<DisputeTicketDto>("/Disputes", {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
-    if (res.data) return res.data;
-    throw new Error(res.message || "Mở khiếu nại tranh chấp thất bại.");
+    return request<DisputeTicketDto>("", { ...data, category: data.category ?? "OTHER", createRequestId: data.createRequestId ?? crypto.randomUUID() });
   },
 
   /** [Admin] Phán quyết và giải quyết khiếu nại tranh chấp */
   async resolveDispute(id: string, data: ResolveDisputeRequest): Promise<boolean> {
-    const res = await apiFetch<boolean>(`/Disputes/${id}/resolve`, {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
-    if (res.data !== undefined) return res.data;
-    return true;
+    return request<boolean>(`/${id}/resolve`, data);
   },
 
   /** [Admin] Xuất báo cáo khiếu nại và tranh chấp ra file Excel (.xlsx) */

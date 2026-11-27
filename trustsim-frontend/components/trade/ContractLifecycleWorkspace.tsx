@@ -43,10 +43,9 @@ import Footer from "@/components/layout/Footer";
 import { ToastContainer, type ToastMessage } from "@/components/ui/Toast";
 import { authService } from "@/services/authService";
 import { uploadImageToCloudinary } from "@/services/cloudinaryService";
-import { tradeService } from "@/services/tradeService";
+import { tradeService, type SmartCaStatus, type SmartCaSignRequest } from "@/services/tradeService";
 import { chatService } from "@/services/chatService";
-import { disputeService } from "@/services/disputeService";
-import type { DisputeTicketDto } from "@/types/dispute";
+import { TradeDisputePanel } from "@/components/disputes/DisputeWorkspace";
 import TransferEvidencePanel from './TransferEvidencePanel';
 import type {
   ContractPreviewDto,
@@ -65,7 +64,7 @@ const MONEY_FORMATTER = new Intl.NumberFormat("vi-VN", {
 
 const STAGES = [
   { key: "escrow", label: "Ký quỹ", detail: "Giữ tiền bảo chứng", icon: WalletCards },
-  { key: "contract", label: "Ký bằng OTP", detail: "Hai bên xác nhận", icon: FileSignature },
+  { key: "contract", label: "Ký SmartCA", detail: "Hai bên xác nhận", icon: FileSignature },
   { key: "carrier", label: "Chuyển nhượng SIM", detail: "Sang tên tại nhà mạng", icon: Smartphone },
   { key: "acceptance", label: "Xác nhận & giải ngân", detail: "Kiểm tra SIM, tất toán", icon: FileCheck2 },
 ] as const;
@@ -186,14 +185,11 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
   const [integrity, setIntegrity] = useState<VerifyContractIntegrityResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [otpCode, setOtpCode] = useState("");
-  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [smartCaStatus, setSmartCaStatus] = useState<SmartCaStatus | null>(null);
+  const [smartCaRequest, setSmartCaRequest] = useState<SmartCaSignRequest | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofDescription, setProofDescription] = useState("");
-  const [disputes, setDisputes] = useState<DisputeTicketDto[]>([]);
-  const [disputeReason, setDisputeReason] = useState("");
-  const [disputeOpen, setDisputeOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -220,8 +216,6 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
       ]);
       setContract(nextContract);
       setTransfer(nextTransfer);
-      const nextDisputes = await disputeService.getDisputes({ tradeId: nextTrade.id, pageSize: 20 }).catch(() => null);
-      setDisputes(nextDisputes?.items ?? []);
     } catch (error) {
       notify({
         type: "error",
@@ -240,6 +234,10 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
   }, [loadData]);
 
   useEffect(() => {
+    void tradeService.getSmartCaStatus().then(setSmartCaStatus).catch(() => setSmartCaStatus(null));
+  }, []);
+
+  useEffect(() => {
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible' && !busyAction) void loadData(true); }, 15000);
     return () => window.clearInterval(timer);
   }, [loadData, busyAction]);
@@ -253,11 +251,28 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
     return () => window.clearInterval(timer);
   }, [contract?.documentPdfUrl, contract?.isFullySigned, trade]);
 
-  useEffect(() => {
-    if (otpCooldown <= 0) return;
-    const timer = window.setInterval(() => setOtpCooldown((value) => Math.max(0, value - 1)), 1000);
-    return () => window.clearInterval(timer);
-  }, [otpCooldown]);
+
+  const pendingStorageKey = useMemo(
+    () => (trade?.id && currentUser?.userId ? `trustsim_smartca_pending_${trade.id}_${currentUser.userId}` : null),
+    [trade?.id, currentUser?.userId]
+  );
+
+  const persistPendingSmartCa = useCallback((req: SmartCaSignRequest | null) => {
+    if (!pendingStorageKey || typeof window === "undefined") return;
+    try {
+      if (!req) {
+        window.sessionStorage.removeItem(pendingStorageKey);
+        return;
+      }
+      const expiresAt = Date.now() + Math.max(30, req.expiredInSeconds || 300) * 1000;
+      window.sessionStorage.setItem(
+        pendingStorageKey,
+        JSON.stringify({ tranCode: req.tranCode, deepLinkUrl: req.deepLinkUrl, expiresAt })
+      );
+    } catch {
+      // Ignore storage quota/privacy mode errors
+    }
+  }, [pendingStorageKey]);
 
   const activeStage = trade ? getActiveStage(trade, transfer) : 0;
   const deadline = trade ? getDeadline(trade, activeStage) : null;
@@ -266,6 +281,57 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
   const isBuyer = currentUser?.userId === trade?.buyerId;
   const isSeller = currentUser?.userId === trade?.sellerId;
   const hasSigned = isBuyer ? contract?.buyerSigned : isSeller ? contract?.sellerSigned : true;
+
+  useEffect(() => {
+    if (!trade || trade.status !== "PendingSignature" || hasSigned) {
+      if (hasSigned) {
+        setSmartCaRequest(null);
+        persistPendingSmartCa(null);
+      }
+      return;
+    }
+
+    let cancelled = false;
+
+    if (pendingStorageKey && typeof window !== "undefined") {
+      try {
+        const raw = window.sessionStorage.getItem(pendingStorageKey);
+        if (raw) {
+          const saved = JSON.parse(raw) as { tranCode?: string; deepLinkUrl?: string; expiresAt?: number };
+          if (saved.tranCode && saved.expiresAt && saved.expiresAt > Date.now()) {
+            const remaining = Math.max(1, Math.floor((saved.expiresAt - Date.now()) / 1000));
+            setSmartCaRequest({
+              tranCode: saved.tranCode,
+              deepLinkUrl: saved.deepLinkUrl || `vnptsmartca://sign?tranCode=${saved.tranCode}`,
+              expiredInSeconds: remaining,
+              isCompletedImmediately: false,
+            });
+          } else {
+            window.sessionStorage.removeItem(pendingStorageKey);
+          }
+        }
+      } catch {
+        // Ignore malformed storage entry
+      }
+    }
+
+    void tradeService.getPendingSmartCaSign(trade.id)
+      .then((serverPending) => {
+        if (cancelled) return;
+        if (serverPending && !serverPending.isCompletedImmediately) {
+          setSmartCaRequest(serverPending);
+          persistPendingSmartCa(serverPending);
+        } else {
+          setSmartCaRequest(null);
+          persistPendingSmartCa(null);
+        }
+      })
+      .catch(() => {
+        // Keep local restored state if server recovery endpoint fails transiently
+      });
+
+    return () => { cancelled = true; };
+  }, [trade, hasSigned, pendingStorageKey, persistPendingSmartCa]);
   const statusMeta = trade
     ? STATUS_META[trade.status] ?? {
       label: isCancelled ? "Giao dịch đã hủy" : trade.status,
@@ -321,25 +387,31 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
     }
   }, [notify]);
 
-  const sendOtp = () => runAction("send-otp", async () => {
+  const startSmartCaSign = () => void runAction("sign", async () => {
     if (!trade) return;
-    const result = await tradeService.sendSigningOtp(trade.id);
-    setOtpCooldown(60);
-    notify({ type: "success", title: "OTP đã được gửi", message: result.message });
+    const status = await tradeService.getSmartCaStatus();
+    setSmartCaStatus(status);
+    if (!status.hasSmartCaCertificate) throw new Error("Bạn cần kích hoạt chứng thư VNPT SmartCA trước khi ký hợp đồng.");
+    const request = await tradeService.initiateSmartCaSign(trade.id);
+    if (request.isCompletedImmediately) {
+      setSmartCaRequest(null);
+      persistPendingSmartCa(null);
+      await loadData(true);
+    } else {
+      setSmartCaRequest(request);
+      persistPendingSmartCa(request);
+      notify({ type: "success", title: "Đã gửi yêu cầu ký", message: "Hãy xác nhận trên ứng dụng VNPT SmartCA." });
+    }
   });
 
-  const signContract = () => {
-    if (!trade || otpCode.length !== 6) {
-      notify({ type: "warning", message: "Nhập đủ 6 chữ số OTP trước khi ký." });
-      return;
-    }
-    void runAction("sign", async () => {
-      const result = await tradeService.signContract(trade.id, otpCode);
-      setOtpCode("");
-      notify({ type: "success", title: "Đã ghi nhận chữ ký", message: result.message });
-      await loadData(true);
-    });
-  };
+  const checkSmartCaSign = () => void runAction("check-sign", async () => {
+    if (!trade || !smartCaRequest) return;
+    const result = await tradeService.checkSmartCaSign(trade.id, smartCaRequest.tranCode);
+    setSmartCaRequest(null);
+    persistPendingSmartCa(null);
+    notify({ type: "success", title: "Đã ghi nhận chữ ký SmartCA", message: result.message });
+    await loadData(true);
+  });
 
   const submitProof = () => {
     if (!trade || !proofFile) {
@@ -391,19 +463,7 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
     });
   };
 
-  const createDispute = () => {
-    if (!trade || disputeReason.trim().length < 10) {
-      notify({ type: "warning", message: "Mô tả sự cố bằng ít nhất 10 ký tự." });
-      return;
-    }
-    void runAction("dispute", async () => {
-      await disputeService.createDispute({ tradeTransactionId: trade.id, reason: disputeReason.trim() });
-      setDisputeReason("");
-      setDisputeOpen(false);
-      notify({ type: "success", title: "Đã gửi yêu cầu", message: "Khiếu nại đã được ghi nhận để bộ phận phụ trách xem xét." });
-      await loadData(true);
-    });
-  };
+
 
   const downloadDocument = (kind: DocumentKind) => {
     if (!trade) return;
@@ -538,15 +598,14 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
               isBuyer={isBuyer}
               isSeller={isSeller}
               hasSigned={Boolean(hasSigned)}
-              otpCode={otpCode}
-              otpCooldown={otpCooldown}
+              smartCaStatus={smartCaStatus}
+              smartCaRequest={smartCaRequest}
               busyAction={busyAction}
               proofFile={proofFile}
               proofDescription={proofDescription}
               fileInputRef={fileInputRef}
-              onOtpChange={setOtpCode}
-              onSendOtp={sendOtp}
-              onSign={signContract}
+              onSign={startSmartCaSign}
+              onCheckSign={checkSmartCaSign}
               onFileChange={selectProofFile}
               onDescriptionChange={setProofDescription}
               onSubmitProof={submitProof}
@@ -626,19 +685,7 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
               </section>
             ) : null}
 
-            {(isBuyer || isSeller) && trade.status !== "Completed" && !isCancelled ? (
-              <section className="border-t border-[#001743]/10 bg-white/75 px-1 py-5">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <h2 className="text-base font-semibold tracking-tight text-[#001743]">Có sự cố khi chuyển nhượng?</h2>
-                    <p className="mt-1 max-w-xl text-sm leading-6 text-[#5b6477]">Ghi rõ sự việc để TrustSim tiếp nhận và xem xét theo hồ sơ giao dịch.</p>
-                  </div>
-                  <button type="button" onClick={() => setDisputeOpen((value) => !value)} className="rounded-lg border border-[#001743]/15 px-4 py-2 text-xs font-semibold text-[#001743] hover:bg-[#f1f3ff]">{disputeOpen ? "Đóng" : "Gửi khiếu nại"}</button>
-                </div>
-                {disputeOpen ? <div className="mt-4 space-y-3"><label htmlFor="trade-dispute-reason" className="block text-xs font-semibold text-[#001743]">Mô tả sự cố</label><textarea id="trade-dispute-reason" value={disputeReason} onChange={(event) => setDisputeReason(event.target.value.slice(0, 1000))} rows={4} placeholder="Điều gì đã xảy ra tại nhà mạng hoặc với SIM?" className="w-full rounded-lg border border-[#001743]/15 bg-white p-3 text-sm outline-none focus:border-[#4c5fd5]" /><div className="flex items-center justify-between text-xs text-[#5b6477]"><span>Ít nhất 10 ký tự · {disputeReason.trim().length}/1000</span><button type="button" onClick={createDispute} disabled={disputeReason.trim().length < 10 || busyAction === "dispute"} className="rounded-lg bg-[#001743] px-4 py-2.5 font-semibold text-white disabled:opacity-40">{busyAction === "dispute" ? "Đang gửi…" : "Gửi yêu cầu"}</button></div></div> : null}
-                {disputes.length > 0 ? <div className="mt-5 border-t border-[#001743]/10 pt-4"><h3 className="text-xs font-semibold text-[#001743]">Yêu cầu đã gửi</h3><div className="mt-2 space-y-2">{disputes.map((item) => <div key={item.id} className="flex flex-wrap justify-between gap-2 border-b border-[#001743]/5 py-2 text-xs"><span className="max-w-xl text-[#5b6477]">{item.reason}</span><span className="font-semibold text-[#001743]">{item.status === "OPEN" ? "Đang tiếp nhận" : item.status === "INVESTIGATING" ? "Đang xem xét" : "Đã xử lý"}</span></div>)}</div></div> : null}
-              </section>
-            ) : null}
+            {(isBuyer || isSeller) && <TradeDisputePanel tradeId={trade.id} />}
           </div>
 
           <aside className="space-y-5">
@@ -697,15 +744,14 @@ interface ActionPanelProps {
   isBuyer: boolean;
   isSeller: boolean;
   hasSigned: boolean;
-  otpCode: string;
-  otpCooldown: number;
+  smartCaStatus: SmartCaStatus | null;
+  smartCaRequest: SmartCaSignRequest | null;
   busyAction: string | null;
   proofFile: File | null;
   proofDescription: string;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
-  onOtpChange: (value: string) => void;
-  onSendOtp: () => void;
   onSign: () => void;
+  onCheckSign: () => void;
   onFileChange: (file: File | null) => void;
   onDescriptionChange: (value: string) => void;
   onSubmitProof: () => void;
@@ -728,16 +774,16 @@ function CurrentActionPanel(props: ActionPanelProps) {
     return (
       <section className="rounded-2xl border border-blue-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-          <div><p className="text-xs font-bold text-blue-700">Việc cần làm tiếp theo</p><h2 className="mt-1 text-xl font-black text-[#001743]">Đọc và ký hợp đồng bằng OTP</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">OTP ghi nhận sự chấp thuận của bạn. Sau khi hai bên hoàn tất, TrustSim mới niêm phong bản PDF bằng chứng thư PAdES.</p></div>
+          <div><p className="text-xs font-bold text-blue-700">Việc cần làm tiếp theo</p><h2 className="mt-1 text-xl font-black text-[#001743]">Đọc và ký hợp đồng qua VNPT SmartCA</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Xác nhận yêu cầu ký trong ứng dụng SmartCA. Hợp đồng chỉ cập nhật sau khi máy chủ xác thực kết quả ký.</p></div>
           <button type="button" onClick={props.onPreviewContract} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"><Eye size={15} /> Đọc toàn văn</button>
         </div>
         <div className="mt-5 grid gap-3 sm:grid-cols-2"><SignerState label="Bên mua" signed={contract?.buyerSigned} at={contract?.buyerSignedAt} /><SignerState label="Bên bán" signed={contract?.sellerSigned} at={contract?.sellerSignedAt} /></div>
         {(props.isBuyer || props.isSeller) && !props.hasSigned ? (
           <div className="mt-5 rounded-2xl border border-blue-200 bg-blue-50/60 p-4 sm:p-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-              <label className="flex-1"><span className="mb-1.5 block text-xs font-bold text-slate-700">Mã OTP email gồm 6 chữ số</span><input value={props.otpCode} onChange={(event) => props.onOtpChange(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-center font-mono text-lg font-black tracking-[0.35em] outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
-              <button type="button" onClick={props.onSendOtp} disabled={props.otpCooldown > 0 || props.busyAction === "send-otp"} className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-3 text-xs font-bold text-blue-800 hover:bg-blue-50 disabled:opacity-50">{props.busyAction === "send-otp" ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}{props.otpCooldown > 0 ? `Gửi lại sau ${props.otpCooldown}s` : "Gửi OTP"}</button>
-              <button type="button" onClick={props.onSign} disabled={props.otpCode.length !== 6 || props.busyAction === "sign"} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#001743] px-5 py-3 text-xs font-bold text-white hover:bg-[#00245f] disabled:bg-slate-300">{props.busyAction === "sign" ? <LoaderCircle size={15} className="animate-spin" /> : <FileSignature size={15} />} Ký xác nhận</button>
+            <p className="mb-3 text-sm text-blue-900">{props.smartCaStatus?.hasSmartCaCertificate ? `Chứng thư: ${props.smartCaStatus.activeCertificate?.serviceName || "VNPT SmartCA"}` : "Cần kích hoạt chứng thư VNPT SmartCA trước khi ký."}</p>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" onClick={props.onSign} disabled={!props.smartCaStatus?.hasSmartCaCertificate || Boolean(props.smartCaRequest) || props.busyAction === "sign"} className="rounded-xl bg-[#001743] px-5 py-3 text-xs font-bold text-white disabled:opacity-50">Gửi yêu cầu ký SmartCA</button>
+              {props.smartCaRequest ? <><a href={props.smartCaRequest.deepLinkUrl} className="rounded-xl border border-blue-300 bg-white px-5 py-3 text-xs font-bold text-blue-900">Mở ứng dụng SmartCA</a><button type="button" onClick={props.onCheckSign} disabled={props.busyAction === "check-sign"} className="rounded-xl border border-blue-300 bg-white px-5 py-3 text-xs font-bold text-blue-900">Kiểm tra kết quả ký</button></> : null}
             </div>
           </div>
         ) : <div className="mt-5 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-900"><CheckCircle2 size={19} /> Chữ ký của bạn đã được ghi nhận. Đang chờ điều kiện còn lại để niêm phong hợp đồng.</div>}

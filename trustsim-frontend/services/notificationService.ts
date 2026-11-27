@@ -17,6 +17,7 @@ export enum NotificationTypeEnum {
   CONTRACT_SIGNING_REQUIRED = 11,
   CONTRACT_FULLY_SIGNED = 12,
   SELLER_SIGNING_TIMEOUT_AUTO_ENFORCED = 13,
+  AUCTION_MATCHED = 26,
 }
 
 export interface NotificationItemDto {
@@ -37,6 +38,7 @@ export interface NotificationItemDto {
 /** Trade notifications point to the transaction, even when ActionUrl contains a PDF. */
 export function getNotificationDestination(notification: NotificationItemDto): string | null {
   const referenceType = notification.referenceType?.toLowerCase();
+  if (notification.referenceId && referenceType === 'auction') return `/auctions/${encodeURIComponent(notification.referenceId)}`;
   if (notification.referenceId && (referenceType === "tradetransaction" || referenceType === "trade")) {
     return `/trades/${encodeURIComponent(notification.referenceId)}`;
   }
@@ -128,9 +130,11 @@ export interface NotificationVisualMeta {
 export function getNotificationVisualMeta(
   type?: number | string
 ): NotificationVisualMeta {
-  const t = typeof type === "string" ? parseInt(type, 10) : type;
+  const t = type === 'AUCTION_MATCHED' ? NotificationTypeEnum.AUCTION_MATCHED : typeof type === "string" ? parseInt(type, 10) : type;
 
   switch (t) {
+    case NotificationTypeEnum.AUCTION_MATCHED:
+      return { label: 'Gợi ý phù hợp', category: 'auction', badgeBg: 'bg-blue-50', badgeText: 'text-blue-700', badgeBorder: 'border-blue-200', iconBg: 'bg-blue-50 text-blue-600 border-blue-200', iconText: 'text-blue-600' };
     case NotificationTypeEnum.AUCTION_WON:
       return {
         label: "Trúng đấu giá",

@@ -35,6 +35,7 @@ import SimDetailModal from "./SimDetailModal";
 import UpdateOwnedSimModal from "./UpdateOwnedSimModal";
 import DeleteSimConfirmModal from "./DeleteSimConfirmModal";
 import AiValuationModal from "./AiValuationModal";
+import SimNumber from "@/components/ui/SimNumber";
 import { aiValuationService, SimValuationDto } from "@/services/aiValuationService";
 import {
   getMySims,
@@ -66,41 +67,6 @@ const DEFAULT_CARRIERS: SimCarrierDto[] = [
   { id: "c5", carrierName: "Wintel", carrierCode: "WTL", logoImg: "" },
   { id: "c6", carrierName: "Itelecom", carrierCode: "ITL", logoImg: "" },
 ];
-
-/* ─── Gold SIM Microchip (Realistic Vector Asset) ────────────────────────── */
-function SimMicrochip() {
-  return (
-    <svg width="42" height="34" viewBox="0 0 48 38" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0 }}>
-      <defs>
-        <linearGradient id="chipBorderGradOwned" x1="0" y1="0" x2="48" y2="38" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FDE68A" />
-          <stop offset="45%" stopColor="#D97706" />
-          <stop offset="100%" stopColor="#78350F" />
-        </linearGradient>
-        <linearGradient id="chipBgGradOwned" x1="0" y1="0" x2="48" y2="38" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#B45309" />
-          <stop offset="50%" stopColor="#78350F" />
-          <stop offset="100%" stopColor="#451A03" />
-        </linearGradient>
-        <linearGradient id="padGradOwned" x1="0" y1="0" x2="0" y2="100%">
-          <stop offset="0%" stopColor="#FEF08A" />
-          <stop offset="35%" stopColor="#FBBF24" />
-          <stop offset="100%" stopColor="#D97706" />
-        </linearGradient>
-      </defs>
-      <rect x="0.75" y="0.75" width="46.5" height="36.5" rx="5.5" fill="url(#chipBgGradOwned)" stroke="url(#chipBorderGradOwned)" strokeWidth="1.5" />
-      <rect x="4.5" y="4.5" width="10" height="7.5" rx="2" fill="url(#padGradOwned)" />
-      <rect x="19" y="4.5" width="10" height="7.5" rx="2" fill="url(#padGradOwned)" />
-      <rect x="33.5" y="4.5" width="10" height="7.5" rx="2" fill="url(#padGradOwned)" />
-      <rect x="4.5" y="15" width="10" height="8" rx="2" fill="url(#padGradOwned)" />
-      <rect x="18" y="15" width="12" height="8" rx="4" fill="url(#padGradOwned)" />
-      <rect x="33.5" y="15" width="10" height="8" rx="2" fill="url(#padGradOwned)" />
-      <rect x="4.5" y="26" width="10" height="7.5" rx="2" fill="url(#padGradOwned)" />
-      <rect x="19" y="26" width="10" height="7.5" rx="2" fill="url(#padGradOwned)" />
-      <rect x="33.5" y="26" width="10" height="7.5" rx="2" fill="url(#padGradOwned)" />
-    </svg>
-  );
-}
 
 /* ─── Square Carrier Logo Component (28x28 square with fallback) ────────── */
 function CarrierSquareLogo({
@@ -139,36 +105,6 @@ function CarrierSquareLogo({
       className="rounded-[6px] flex items-center justify-center shrink-0 font-bold text-[10px] text-white shadow-2xs font-mono"
     >
       {abbr}
-    </div>
-  );
-}
-
-/* ─── Luxury Hero Phone Number (0909: Silver | 888 999: Vivid Gold) ─────── */
-function renderHeroSimNumber(phone?: string) {
-  if (!phone) return <span className="text-yellow-400 font-mono">---</span>;
-  const clean = phone.replace(/\D/g, "");
-  if (clean.length === 10) {
-    const prefix = clean.slice(0, 4);
-    const middle = clean.slice(4, 7);
-    const suffix = clean.slice(7);
-
-    return (
-      <div className="flex items-center justify-center gap-2.5 sm:gap-3.5 font-mono font-black text-2xl sm:text-[29px] tracking-wider select-all leading-none my-3.5">
-        <span className="text-slate-200" style={{ textShadow: "0 2px 10px rgba(0,0,0,0.7)" }}>
-          {prefix}
-        </span>
-        <span className="text-yellow-400" style={{ textShadow: "0 0 18px rgba(250, 204, 21, 0.55)" }}>
-          {middle}
-        </span>
-        <span className="text-yellow-400" style={{ textShadow: "0 0 18px rgba(250, 204, 21, 0.55)" }}>
-          {suffix}
-        </span>
-      </div>
-    );
-  }
-  return (
-    <div className="text-center font-mono font-black text-2xl text-yellow-400 tracking-wider my-3.5 select-all">
-      {phone}
     </div>
   );
 }
@@ -265,238 +201,29 @@ function OwnedSimHeroCard({
   onOpenAiValuation: (s: OwnedSim) => void;
 }) {
   const isOwnerVerified = sim.ownershipStatus === "VERIFIED_OWNER";
-  const rawCarrier = (sim.carrier || "").toUpperCase();
+  const actionClass = "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 transition-colors motion-reduce:transition-none cursor-pointer";
 
   return (
-    <div
-      style={{
-        position: "relative",
-        padding: "1px",
-        borderRadius: "14px",
-        background: "linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.06) 50%, rgba(234, 179, 8, 0.45) 100%)",
-        clipPath: "polygon(0 0, calc(100% - 28px) 0, 100% 28px, 100% 100%, 0 100%)",
-        boxShadow: "0 18px 36px -10px rgba(0, 15, 45, 0.45), 0 0 0 1px rgba(0, 23, 67, 0.12)",
-      }}
-      className="group hover:-translate-y-1 transition-transform duration-200"
-    >
-      <div
-        style={{
-          background: "linear-gradient(145deg, #010A1A 0%, #00122E 55%, #010B1B 100%)",
-          clipPath: "polygon(0 0, calc(100% - 27.5px) 0, 100% 27.5px, 100% 100%, 0 100%)",
-          borderRadius: "13px",
-          padding: "20px 22px 18px",
-          position: "relative",
-          overflow: "hidden",
-          minHeight: 250,
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-        }}
-      >
-        {/* Subtle Dotted Matrix Pattern Overlay */}
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            backgroundImage: "radial-gradient(rgba(255, 255, 255, 0.08) 1.2px, transparent 1.2px)",
-            backgroundSize: "16px 16px",
-            pointerEvents: "none",
-          }}
-        />
-
-        {/* Subtle Circuit Traces Texture Overlay (4% opacity) */}
-        <svg
-          className="absolute inset-0 w-full h-full pointer-events-none opacity-[0.04]"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <pattern id={`circuit-${sim.id}`} width="120" height="120" patternUnits="userSpaceOnUse">
-            <path d="M10 20 h35 v30 h25 v-20 h40" fill="none" stroke="#FFFFFF" strokeWidth="1.2" />
-            <circle cx="10" cy="20" r="2.5" fill="#FDE047" />
-            <circle cx="110" cy="30" r="2.5" fill="#FDE047" />
-            <path d="M15 105 h30 v-35 h40 v-15" fill="none" stroke="#FFFFFF" strokeWidth="1.2" />
-            <circle cx="15" cy="105" r="2.5" fill="#FDE047" />
-            <circle cx="85" cy="55" r="2.5" fill="#FDE047" />
-          </pattern>
-          <rect width="100%" height="100%" fill={`url(#circuit-${sim.id})`} />
-        </svg>
-
-        {/* Diagonal Gold Accent Line at Chamfered Corner */}
-        <div
-          style={{
-            position: "absolute",
-            top: 14,
-            right: 14,
-            width: 40,
-            height: 1.5,
-            background: "linear-gradient(90deg, transparent 0%, #FDE047 50%, #CA8A04 100%)",
-            transform: "rotate(45deg)",
-            transformOrigin: "center",
-            boxShadow: "0 0 8px rgba(250, 204, 21, 0.6)",
-            pointerEvents: "none",
-          }}
-        />
-
-        {/* Faint Massive Watermark in Bottom Right */}
-        <div
-          style={{
-            position: "absolute",
-            right: 12,
-            bottom: -8,
-            fontSize: "clamp(46px, 7vw, 68px)",
-            fontWeight: 950,
-            color: "rgba(255, 255, 255, 0.03)",
-            letterSpacing: "0.06em",
-            pointerEvents: "none",
-            userSelect: "none",
-            lineHeight: 1,
-            zIndex: 1,
-            textTransform: "uppercase",
-            fontFamily: "var(--font-inter), sans-serif",
-          }}
-        >
-          {rawCarrier}
-        </div>
-
-        {/* ── Top Header: Microchip + Carrier Title + Verification Badge ── */}
-        <div className="flex items-center justify-between relative z-10 gap-2 mb-1">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <SimMicrochip />
-            <div className="flex flex-col justify-center min-w-0">
-              <span className="text-white font-black text-[13px] uppercase tracking-[0.14em] truncate block font-inter drop-shadow-xs">
-                {sim.carrier}
-              </span>
-              <span className="text-[10.5px] text-slate-400 font-medium tracking-wide truncate mt-0.5">
-                {sim.simType} • {sim.acquiredFrom === "PLATFORM_AUCTION" ? "Trúng đấu giá" : "Cá nhân"}
-              </span>
-            </div>
-          </div>
-
-          {/* Verification Badge safely padded from chamfered top-right corner */}
-          <div className="mr-6 shrink-0">
-            {isOwnerVerified ? (
-              <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 backdrop-blur-md shadow-xs">
-                <Check size={11} strokeWidth={2.5} /> Chính chủ
-              </span>
-            ) : (
-              <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35 backdrop-blur-md shadow-xs">
-                <Clock size={11} strokeWidth={2} /> Chưa xác thực
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* ── Center: Luxury SIM Number Display & Format Rhythm ── */}
-        <div className="relative z-10 py-2.5 text-center">
-          {renderHeroSimNumber(sim.simNumber)}
-          {sim.formatRhythmName && (
-            <div className="mt-1">
-              <span className="inline-flex items-center px-3 py-0.5 rounded-full text-[10.5px] font-medium tracking-wide bg-yellow-500/10 text-slate-300 border border-yellow-500/30 backdrop-blur-xs shadow-xs">
-                Nhịp: <strong className="text-yellow-300 font-semibold ml-1">{sim.formatRhythmName}</strong>
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* ── Bottom: Estimated Value & Tone-sur-tone Action Button ── */}
-        <div className="flex flex-col relative z-10 pt-3 border-t border-white/10 gap-2.5">
-          <div className="flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[9.5px] uppercase font-semibold text-[#9CA3AF] block tracking-wider font-mono">
-                Định giá ước tính
-              </span>
-
-            </div>
-            <div className="flex items-baseline gap-0.5 font-mono tabular-nums whitespace-nowrap">
-              {sim.estimatedValue > 0 ? (
-                <>
-                  <span className="text-sm sm:text-[15px] font-extrabold text-yellow-400">
-                    {sim.estimatedValue.toLocaleString("vi-VN")}
-                  </span>
-                  <span className="text-xs font-bold text-yellow-400">₫</span>
-                </>
-              ) : (
-                <span className="text-xs font-medium text-slate-400 italic">
-                  Chưa định giá
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-1.5 flex-wrap w-full pt-0.5">
-            {/* Quick Action Icons: View, Edit, Delete, AI Valuation */}
-            <button
-              type="button"
-              onClick={() => onOpenAiValuation(sim)}
-              className="p-1.5 rounded-full bg-violet-500/20 hover:bg-violet-500/35 text-violet-300 hover:text-white border border-violet-400/30 transition-colors cursor-pointer"
-              title="Nhờ AI thẩm định giá"
-            >
-              <Sparkles size={13} className="text-yellow-400" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenDetail(sim)}
-              className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition-colors cursor-pointer"
-              title="Xem chi tiết số SIM"
-            >
-              <Eye size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenUpdate(sim)}
-              className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition-colors cursor-pointer"
-              title="Chỉnh sửa thông tin SIM"
-            >
-              <Pencil size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenDelete(sim)}
-              className="p-1.5 rounded-full bg-white/10 hover:bg-rose-500/25 text-slate-300 hover:text-rose-300 transition-colors cursor-pointer"
-              title="Xóa SIM khỏi kho"
-            >
-              <Trash2 size={13} />
-            </button>
-
-            {sim.hasActiveAuction ? (
-              <Link
-                href={
-                  sim.activeAuctionId
-                    ? `/auctions/${sim.activeAuctionId}`
-                    : `/auctions?keyword=${sim.simNumber.replace(/\D/g, "")}`
-                }
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-white/10 hover:bg-white/15 border border-white/20 text-white transition-colors shadow-2xs whitespace-nowrap flex-1 min-w-[132px]"
-              >
-                <span>Đang đấu giá</span>
-                <ArrowRight size={12} />
-              </Link>
-            ) : isOwnerVerified ? (
-              <button
-                type="button"
-                onClick={() => onOpenAuction(sim)}
-                style={{
-                  background: "linear-gradient(135deg, #FDE047 0%, #EAB308 50%, #CA8A04 100%)",
-                  boxShadow: "0 4px 14px rgba(234, 179, 8, 0.35)",
-                }}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black text-[#001743] hover:brightness-105 active:scale-95 transition-all cursor-pointer whitespace-nowrap flex-1 min-w-[132px]"
-              >
-                <Gavel size={12} className="text-[#001743]" strokeWidth={2.2} />
-                <span>Mở đấu giá</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onOpenVerify(sim)}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-300 border border-yellow-500/40 hover:border-yellow-400 transition-colors cursor-pointer whitespace-nowrap flex-1 min-w-[132px]"
-                title="Xác thực chính chủ với Cổng viễn thông Nhà mạng"
-              >
-                <ShieldCheck size={12} />
-                <span>Xác thực ngay</span>
-              </button>
-            )}
-          </div>
-        </div>
+    <article className="rounded-2xl rounded-tr-[28px] border border-slate-200 border-t-[3px] border-t-[#001743] bg-white p-4 shadow-[0_4px_16px_rgba(0,23,67,.05)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_26px_rgba(0,23,67,.09)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#001743]"><span className="h-4 w-1 rounded-full" style={{ backgroundColor: getCarrierColor(sim.carrier) }} />{sim.carrier}</span>
+        <button type="button" className={`${actionClass} bg-indigo-50 text-indigo-800 hover:bg-indigo-100`} onClick={() => onOpenAiValuation(sim)} aria-label={`Định giá AI cho SIM ${sim.simNumber}`}><Sparkles size={16} aria-hidden="true" />Định giá AI</button>
       </div>
-    </div>
+      <h3 className="my-4 text-[clamp(22px,2.4vw,28px)] leading-snug font-extrabold tracking-tight text-[#001743] tabular-nums"><SimNumber value={sim.simNumber} /></h3>
+      <p className="text-xs text-slate-600">{[sim.formatRhythmName, sim.categoryNames?.join(", ")].filter(Boolean).join(" · ")}</p>
+      <p className={`mt-3 inline-flex items-center gap-1.5 text-xs font-medium ${isOwnerVerified ? "text-emerald-700" : "text-amber-800"}`}>
+        {isOwnerVerified ? <ShieldCheck size={14} /> : <Clock size={14} />}{isOwnerVerified ? "Đã xác thực chính chủ" : "Chưa xác thực chính chủ"}
+      </p>
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-3 border-t border-slate-100 pt-3">
+        <div><p className="text-xs text-slate-500">Định giá niêm yết</p><p className="mt-1 text-lg font-bold text-[#001743] tabular-nums">{sim.estimatedValue > 0 ? `${sim.estimatedValue.toLocaleString("vi-VN")} ₫` : "Chưa định giá"}</p></div>
+        <button type="button" className={`${actionClass} bg-[#001743] text-white hover:bg-[#153569]`} onClick={() => onOpenDetail(sim)}>Xem SIM <ArrowRight size={14} /></button>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
+        <button type="button" className={`${actionClass} text-slate-600 hover:bg-slate-50`} onClick={() => onOpenUpdate(sim)}><Pencil size={14} />Sửa</button>
+        <button type="button" className={`${actionClass} text-rose-700 hover:bg-rose-50`} onClick={() => onOpenDelete(sim)}><Trash2 size={14} />Xóa</button>
+        {sim.hasActiveAuction ? <Link className={`${actionClass} ml-auto text-indigo-800 hover:bg-indigo-50`} href={sim.activeAuctionId ? `/auctions/${sim.activeAuctionId}` : `/auctions?keyword=${sim.simNumber.replace(/\D/g, "")}`}>Đang đấu giá</Link> : <button type="button" className={`${actionClass} ml-auto text-indigo-800 hover:bg-indigo-50`} onClick={() => isOwnerVerified ? onOpenAuction(sim) : onOpenVerify(sim)}>{isOwnerVerified ? "Mở đấu giá" : "Xác thực ngay"}</button>}
+      </div>
+    </article>
   );
 }
 

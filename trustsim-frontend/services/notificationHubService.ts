@@ -18,18 +18,33 @@ class NotificationHubService {
   private notificationListeners: Set<NotificationCallback> = new Set();
   private unreadCountListeners: Set<UnreadCountCallback> = new Set();
   private currentSubscribedUserId: string | null = null;
+  private receivedIds = new Set<string>();
+  private authChanges: Promise<void> = Promise.resolve();
+
+  private publish(notification: NotificationItemDto) {
+    const currentUserId = authService.getUser()?.userId;
+    if (!currentUserId || notification.userId?.toLowerCase() !== currentUserId.toLowerCase()) return;
+    const key = `${notification.userId}:${notification.id}`;
+    // Durable outbox delivery may replay after a crash between send and ACK.
+    if (this.receivedIds.has(key)) return;
+    this.receivedIds.add(key);
+    if (this.receivedIds.size > 2000) this.receivedIds.delete(this.receivedIds.values().next().value!);
+    this.notificationListeners.forEach(cb => {
+      try { cb(notification); } catch (e) { console.error('[NotificationHub] Notification listener failed:', e); }
+    });
+  }
 
   constructor() {
     if (typeof window !== "undefined") {
       const handleAuthChange = () => {
-        const user = authService.getUser();
-        const newUserId = user?.userId;
-        if (newUserId && newUserId !== this.currentSubscribedUserId) {
-          this.joinPersonalFeed(newUserId).catch(() => {});
-        } else if (!newUserId && this.currentSubscribedUserId) {
-          this.leavePersonalFeed(this.currentSubscribedUserId).catch(() => {});
-          this.currentSubscribedUserId = null;
-        }
+        this.authChanges = this.authChanges.catch(() => {}).then(async () => {
+          const newUserId = authService.getUser()?.userId ?? null;
+          if (newUserId === this.currentSubscribedUserId) return;
+          // A SignalR connection keeps its original identity. Reconnect on account changes.
+          await this.stopConnection();
+          this.receivedIds.clear();
+          if (newUserId) await this.joinPersonalFeed(newUserId);
+        }).catch(err => console.warn('[NotificationHub] Không thể đổi phiên nhận thông báo:', err));
       };
 
       window.addEventListener("trustsim_auth_change", handleAuthChange);
@@ -96,24 +111,12 @@ class NotificationHubService {
               isRead: Boolean(raw.isRead ?? raw.IsRead ?? false),
               createdDate: raw.createdDate || raw.CreatedDate || new Date().toISOString(),
             };
-            this.notificationListeners.forEach((cb) => {
-              try {
-                cb(notif);
-              } catch (e) {
-                console.error("[NotificationHub] Lỗi thực thi callback ReceivePersonalNotification:", e);
-              }
-            });
+            this.publish(notif);
           });
 
           // Lắng nghe sự kiện thông báo ReceiveNotification (dành cho backward compat)
           this.connection.on("ReceiveNotification", (notification: NotificationItemDto) => {
-            this.notificationListeners.forEach((cb) => {
-              try {
-                cb(notification);
-              } catch (e) {
-                console.error("[NotificationHub] Lỗi thực thi callback ReceiveNotification:", e);
-              }
-            });
+            this.publish(notification);
           });
 
           // Lắng nghe sự kiện cập nhật số lượng chưa đọc
@@ -209,10 +212,12 @@ class NotificationHubService {
    * Đóng kết nối nếu cần
    */
   public async stopConnection(): Promise<void> {
+    if (this.connectionPromise) await this.connectionPromise.catch(() => {});
     if (this.connection) {
-      await this.connection.stop();
+      const previous = this.connection;
       this.connection = null;
       this.currentSubscribedUserId = null;
+      await previous.stop();
     }
   }
 }
