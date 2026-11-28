@@ -588,10 +588,29 @@ export default function AuctionDetailPage({
     if (maxMul >= 2) multipliers.push(2);
     if (maxMul >= 5 && !multipliers.includes(5)) multipliers.push(5);
     if (!multipliers.includes(maxMul) && maxMul > 1) multipliers.push(maxMul);
-    return multipliers.slice(0, 4).map((mul) => ({
-      val: step * mul,
-      amountText: `+${(step * mul).toLocaleString("vi-VN")} ₫`,
-    }));
+    const formatCompactIncrement = (amount: number): string => {
+      if (amount >= 1_000_000_000) {
+        const val = amount / 1_000_000_000;
+        return `+${Number.isInteger(val) ? val : val.toFixed(1).replace(".", ",")}tỷ`;
+      }
+      if (amount >= 1_000_000) {
+        const val = amount / 1_000_000;
+        return `+${Number.isInteger(val) ? val : val.toFixed(1).replace(".", ",")}tr`;
+      }
+      if (amount >= 1_000) {
+        const val = amount / 1_000;
+        return `+${Number.isInteger(val) ? val : val.toFixed(1).replace(".", ",")}k`;
+      }
+      return `+${amount.toLocaleString("vi-VN")} ₫`;
+    };
+    return multipliers.slice(0, 4).map((mul) => {
+      const val = step * mul;
+      return {
+        val,
+        shortText: formatCompactIncrement(val),
+        amountText: `+${val.toLocaleString("vi-VN")} ₫`,
+      };
+    });
   }, [auction, isDutch]);
 
   /* ─── Handlers ─────────────────────────────────────────── */
@@ -920,13 +939,13 @@ export default function AuctionDetailPage({
 
     /* English active bid form */
     return (
-      <form onSubmit={handlePlaceBid} className="space-y-3.5">
+      <form onSubmit={handlePlaceBid} className="space-y-3">
         <div>
           <div className="mb-1.5 flex items-baseline justify-between gap-2">
-            <label htmlFor="auction-bid-input" className="text-sm font-semibold text-[#001743]">
+            <label htmlFor="auction-bid-input" className="text-[13px] font-semibold text-[#001743]">
               Mức giá muốn trả
             </label>
-            <span className="text-[13px] font-medium text-slate-600 tabular-nums">
+            <span className="font-mono text-xs font-medium text-slate-500 tabular-nums">
               Tối thiểu {formatPrice(minAllowedBid)}
             </span>
           </div>
@@ -939,33 +958,34 @@ export default function AuctionDetailPage({
               onChange={(e) => handleInputChange(e.target.value)}
               aria-invalid={Boolean(inputError)}
               placeholder="Nhập số tiền"
-              className={`h-12 w-full rounded-xl border bg-white pl-3.5 pr-10 font-mono text-[20px] font-bold tabular-nums text-[#001743] outline-none transition-colors ${inputError
+              className={`h-10 w-full rounded-lg border bg-white pl-3 pr-8 font-mono text-sm font-semibold tabular-nums text-[#001743] outline-none transition-colors ${inputError
                 ? "border-rose-500 ring-2 ring-rose-100"
                 : "border-slate-300 focus:border-[#4C5FD5] focus:ring-2 focus:ring-[#4C5FD5]/20"
                 }`}
             />
-            <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-500">
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500">
               ₫
             </span>
           </div>
           {inputError && (
-            <p role="alert" className="mt-1.5 text-[13px] font-medium text-rose-600">
+            <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600">
               {inputError}
             </p>
           )}
         </div>
 
-        {/* Single-line quick-add buttons, min-h 44px */}
+        {/* Compact quick-add badges */}
         {quickAddSteps.length > 0 && (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-4 gap-1.5">
             {quickAddSteps.map((chip) => (
               <button
                 key={chip.val}
                 type="button"
+                title={chip.amountText}
                 onClick={() => handleQuickAdd(chip.val)}
-                className="flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-[13px] font-semibold tabular-nums text-[#001743] transition-colors hover:border-[#001743] hover:bg-[#001743] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5] cursor-pointer"
+                className="flex h-8 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2 font-mono text-xs font-semibold tabular-nums text-[#001743] transition-colors hover:border-[#001743] hover:bg-[#001743] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5] cursor-pointer"
               >
-                {chip.amountText}
+                {chip.shortText}
               </button>
             ))}
           </div>
@@ -974,9 +994,9 @@ export default function AuctionDetailPage({
         <button
           type="submit"
           disabled={bidding}
-          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#001743] px-4 text-[15px] font-bold text-white transition-colors hover:bg-[#0b2a6b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+          className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-[#001743] px-4 text-sm font-bold text-white transition-colors hover:bg-[#0b2a6b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
         >
-          {bidding && <RefreshCw size={16} className="animate-spin" aria-hidden="true" />}
+          {bidding && <RefreshCw size={15} className="animate-spin" aria-hidden="true" />}
           <span>{bidding ? "Đang gửi…" : `Đặt giá · ${bidAmountInput || "0"} ₫`}</span>
         </button>
       </form>
@@ -1115,12 +1135,12 @@ export default function AuctionDetailPage({
           </div>
 
           {loading ? (
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
               <div className="space-y-5">
-                <div className="h-56 rounded-2xl bg-slate-200/70 animate-pulse" />
+                <div className="h-60 rounded-2xl bg-slate-200/70 animate-pulse" />
                 <div className="h-72 rounded-2xl bg-slate-200/70 animate-pulse" />
               </div>
-              <div className="h-[460px] rounded-2xl bg-slate-200/70 animate-pulse" />
+              <div className="h-[620px] rounded-2xl bg-slate-200/70 animate-pulse" />
             </div>
           ) : !auction ? (
             <div className="mx-auto max-w-lg rounded-2xl border border-[#E2E7F2] bg-white p-12 text-center">
@@ -1141,9 +1161,9 @@ export default function AuctionDetailPage({
             </div>
           ) : (
             /* ═══ MAIN GRID ═══
-               Desktop (lg): Left col = SIM + History + Rules | Right col = Sticky Action Panel
-               Mobile (<lg): 1. SIM & Price/Time → 2. Action Panel → 3. History → 4. Rules */
-            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
+               Desktop (lg): Left col = SIM + Rules | Right col = Unified Sticky Action & Bid History Sidebar
+               Mobile (<lg): 1. SIM & Price/Time → 2. Action Panel + Bid History → 3. Rules */
+            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
               {/* ── BLOCK 1: SIM + STATUS + PRICE / TIME ── */}
               <section className="order-1 lg:col-start-1 lg:row-start-1 space-y-5">
                 <AuctionAlertManager label="Theo dõi SIM tương tự" initial={{ name: `SIM tương tự ${auction.simPhoneNumber}`,
@@ -1325,192 +1345,184 @@ export default function AuctionDetailPage({
                 )}
               </section>
 
-              {/* ── BLOCK 2: ACTION PANEL (Sticky Right on Desktop, 2nd on Mobile) ── */}
+              {/* ── BLOCK 2: UNIFIED BID HISTORY & ACTION SIDEBAR (Sticky Right on Desktop, 2nd on Mobile) ── */}
               <aside
-                aria-label="Khu vực đặt giá và tham gia phiên"
-                className="order-2 lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:sticky lg:top-24 rounded-2xl border border-[#E2E7F2] bg-white p-5 space-y-5"
+                aria-label="Lịch sử trả giá và khu vực đặt giá"
+                className="order-2 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-24 overflow-hidden rounded-2xl border border-[#E2E7F2] bg-white"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-base font-bold text-[#001743]">
-                    {isEndedPhase
-                      ? "Tóm tắt phiên"
-                      : isScheduledPhase
-                        ? "Đăng ký tham gia"
-                        : isDutch
-                          ? "Mua ngay theo giá hiện tại"
-                          : "Tham gia trả giá"}
-                  </h2>
-                  {auction.isUserRegistered && !isOwner && (
-                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-                      Đã đặt cọc
-                    </span>
-                  )}
-                </div>
-
-                {/* Consolidated Buyer Financial Summary (all 4 key figures in ONE place) */}
-                <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-1 text-sm">
-                  <div className="flex items-center justify-between gap-3 py-2.5">
-                    <dt className="text-slate-600">{primaryPriceLabel}</dt>
-                    <dd className="font-mono font-bold text-[#001743] tabular-nums">
-                      {formatPrice(primaryPriceValue)}
-                    </dd>
-                  </div>
-
-                  {!isDutch && !isEndedPhase && (
-                    <div className="flex items-center justify-between gap-3 py-2.5">
-                      <dt className="text-slate-600">Mức tối thiểu được trả</dt>
-                      <dd className="font-mono font-bold text-[#001743] tabular-nums">
-                        {formatPrice(minAllowedBid)}
-                      </dd>
-                    </div>
-                  )}
-
-                  {isDutch && !isEndedPhase && (
-                    <div className="flex items-center justify-between gap-3 py-2.5">
-                      <dt className="text-slate-600">Giá nhịp kế tiếp</dt>
-                      <dd className="font-mono font-semibold text-[#001743] tabular-nums">
-                        {dutchCalc.isFloorReached ? "Đã chạm giá sàn" : formatPrice(dutchCalc.nextPrice)}
-                      </dd>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between gap-3 py-2.5">
-                    <dt className="text-slate-600">Tiền cọc phiên</dt>
-                    <dd className="font-mono font-semibold text-[#001743] tabular-nums">
-                      {auction.depositAmount > 0 ? formatPrice(auction.depositAmount) : "Miễn cọc"}
-                    </dd>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3 py-2.5">
-                    <dt className="text-slate-600">Số dư khả dụng</dt>
-                    <dd className="font-mono font-semibold tabular-nums">
-                      {!isLoggedIn ? (
-                        <span className="font-sans text-[13px] font-medium text-slate-500">
-                          Đăng nhập để xem
-                        </span>
-                      ) : wallet ? (
+                {/* Part A (Top): Integrated Bid History */}
+                <section aria-label={isDutch ? "Diễn biến phiên" : "Lịch sử trả giá"}>
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
+                    <div className="flex items-center gap-2">
+                      {isActivePhase && bidTotalCount > 0 && (
                         <span
-                          className={
-                            !auction.isUserRegistered &&
-                              auction.depositAmount > 0 &&
-                              wallet.availableBalance < auction.depositAmount
-                              ? "text-rose-600"
-                              : "text-emerald-700"
-                          }
-                        >
-                          {formatPrice(wallet.availableBalance)}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">—</span>
+                          aria-hidden="true"
+                          className="h-2 w-2 rounded-full bg-emerald-500"
+                        />
                       )}
-                    </dd>
+                      <h2 className="text-sm font-bold text-[#001743]">
+                        {isDutch ? "Diễn biến phiên" : "Lịch sử trả giá"}
+                      </h2>
+                    </div>
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">
+                      {bidTotalCount} lượt
+                    </span>
                   </div>
-                </dl>
 
-                {/* Interactive Action Form / CTA */}
-                {renderActionControls()}
+                  {bids.length === 0 ? (
+                    <div className="px-5 py-5 text-center">
+                      <p className="text-[13px] font-medium text-slate-700">
+                        {isDutch ? "Chưa có lệnh mua nào" : "Chưa có lượt trả giá nào"}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {isEndedPhase
+                          ? "Phiên đã kết thúc mà không ghi nhận lượt trả giá."
+                          : isDutch
+                            ? `Mức giá hiện tại là ${formatPrice(auction.currentPrice)}.`
+                            : "Hãy là người đầu tiên đặt giá cho số SIM này."}
+                      </p>
+                    </div>
+                  ) : (
+                    <ul className="max-h-[220px] divide-y divide-slate-100 overflow-y-auto">
+                      {bids.map((bid, index) => {
+                        const isTop = index === 0 && bidPageIndex === 1;
+                        const isNewlyAdded = bid.id === newestBidId;
+                        return (
+                          <li
+                            key={bid.id}
+                            className={`flex items-center justify-between gap-3 px-5 py-2.5 transition-colors ${isNewlyAdded
+                              ? "bg-emerald-50/70"
+                              : isTop
+                                ? "bg-slate-50/70"
+                                : ""
+                              }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-mono text-[13px] font-semibold text-[#001743] truncate">
+                                  {bid.userNameMasked}
+                                </span>
+                                {isTop && (
+                                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-emerald-700">
+                                    Dẫn đầu
+                                  </span>
+                                )}
+                              </div>
+                              <span className="mt-0.5 block font-mono text-[11.5px] text-slate-500 tabular-nums">
+                                {formatDateTime(bid.placedAt)}
+                              </span>
+                            </div>
+                            <div className="shrink-0 text-right">
+                              <span className="block font-mono text-[13.5px] font-bold text-[#001743] tabular-nums">
+                                {formatPrice(bid.bidAmount)}
+                              </span>
+                              <span
+                                className={`text-[11px] font-medium ${isTop ? "text-emerald-700" : "text-slate-400"
+                                  }`}
+                              >
+                                {isTop ? "Giá cao nhất" : "Đã bị vượt"}
+                              </span>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
 
-                <p className="border-t border-slate-100 pt-3.5 text-[13px] leading-relaxed text-slate-500">
-                  Tiền giao dịch được ký quỹ an toàn tại TrustSim và chỉ giải ngân sau khi sang tên SIM chính chủ thành công.
-                </p>
+                  {bidTotalPages > 1 && (
+                    <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/60 px-5 py-2 text-xs text-slate-600">
+                      <span className="tabular-nums">
+                        Trang {bidPageIndex} / {bidTotalPages}
+                      </span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          disabled={bidPageIndex <= 1}
+                          onClick={() => setBidPageIndex((p) => Math.max(1, p - 1))}
+                          className="min-h-[28px] rounded-lg border border-slate-200 bg-white px-2.5 font-medium text-[#001743] hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                        >
+                          Trước
+                        </button>
+                        <button
+                          type="button"
+                          disabled={bidPageIndex >= bidTotalPages}
+                          onClick={() => setBidPageIndex((p) => Math.min(bidTotalPages, p + 1))}
+                          className="min-h-[28px] rounded-lg border border-slate-200 bg-white px-2.5 font-medium text-[#001743] hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                        >
+                          Sau
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Part B (Bottom): Compact Bid Action Controls */}
+                <div className="border-t border-[#E2E7F2] bg-white p-5 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-[15px] font-bold text-[#001743]">
+                      {isEndedPhase
+                        ? "Tóm tắt phiên"
+                        : isScheduledPhase
+                          ? "Đăng ký tham gia"
+                          : isDutch
+                            ? "Mua ngay theo giá hiện tại"
+                            : "Tham gia trả giá"}
+                    </h2>
+                    {auction.isUserRegistered && !isOwner && (
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                        Đã đặt cọc
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Streamlined financial bar (no duplicate current price or deposit row) */}
+                  <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200/90 bg-slate-50/70 px-3.5 py-0.5 text-[13px]">
+                    {isDutch && !isEndedPhase && (
+                      <div className="flex items-center justify-between gap-3 py-2">
+                        <dt className="text-slate-600">Giá nhịp kế tiếp</dt>
+                        <dd className="font-mono font-semibold text-[#001743] tabular-nums">
+                          {dutchCalc.isFloorReached ? "Đã chạm giá sàn" : formatPrice(dutchCalc.nextPrice)}
+                        </dd>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <dt className="text-slate-600">Số dư khả dụng</dt>
+                      <dd className="font-mono font-semibold tabular-nums">
+                        {!isLoggedIn ? (
+                          <span className="font-sans text-xs font-medium text-slate-500">
+                            Đăng nhập để xem
+                          </span>
+                        ) : wallet ? (
+                          <span
+                            className={
+                              !auction.isUserRegistered &&
+                                auction.depositAmount > 0 &&
+                                wallet.availableBalance < auction.depositAmount
+                                ? "text-rose-600"
+                                : "text-emerald-700"
+                            }
+                          >
+                            {formatPrice(wallet.availableBalance)}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {/* Interactive Action Form / CTA */}
+                  {renderActionControls()}
+
+                  <p className="text-[12px] leading-relaxed text-slate-500">
+                    Tiền giao dịch được ký quỹ an toàn tại TrustSim và chỉ giải ngân sau khi sang tên SIM chính chủ thành công.
+                  </p>
+                </div>
               </aside>
 
-              {/* ── BLOCK 3: BID HISTORY (3rd on Mobile, Below SIM on Desktop) ── */}
-              <section
-                aria-label={isDutch ? "Diễn biến phiên" : "Lịch sử trả giá"}
-                className="order-3 lg:col-start-1 lg:row-start-2 rounded-2xl border border-[#E2E7F2] bg-white overflow-hidden"
-              >
-                <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-                  <h2 className="text-[15px] font-bold text-[#001743]">
-                    {isDutch ? "Diễn biến phiên" : "Lịch sử trả giá"}
-                  </h2>
-                  <span className="text-[13px] font-medium text-slate-600 tabular-nums">
-                    {bidTotalCount} lượt
-                  </span>
-                </div>
-
-                {bids.length === 0 ? (
-                  <div className="px-5 py-10 text-center">
-                    <p className="text-sm font-medium text-slate-700">
-                      {isDutch ? "Chưa có lệnh mua nào" : "Chưa có lượt trả giá nào"}
-                    </p>
-                    <p className="mt-1 text-[13px] text-slate-500">
-                      {isEndedPhase
-                        ? "Phiên đã kết thúc mà không ghi nhận lượt trả giá."
-                        : isDutch
-                          ? `Mức giá hiện tại là ${formatPrice(auction.currentPrice)}.`
-                          : "Hãy là người đầu tiên đặt giá cho số SIM này."}
-                    </p>
-                  </div>
-                ) : (
-                  <ul className="divide-y divide-slate-100">
-                    {bids.map((bid, index) => {
-                      const isTop = index === 0 && bidPageIndex === 1;
-                      const isNewlyAdded = bid.id === newestBidId;
-                      return (
-                        <li
-                          key={bid.id}
-                          className={`flex items-center justify-between gap-4 px-5 py-3.5 transition-colors ${isNewlyAdded ? "bg-emerald-50/60" : isTop ? "bg-slate-50/70" : ""
-                            }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-mono text-sm font-semibold text-[#001743] truncate">
-                                {bid.userNameMasked}
-                              </span>
-                              {isTop && (
-                                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
-                                  Dẫn đầu
-                                </span>
-                              )}
-                            </div>
-                            <span className="mt-0.5 block font-mono text-[13px] text-slate-500 tabular-nums">
-                              {formatDateTime(bid.placedAt)}
-                            </span>
-                          </div>
-                          <div className="shrink-0 text-right">
-                            <span className="block font-mono text-[15px] font-bold text-[#001743] tabular-nums">
-                              {formatPrice(bid.bidAmount)}
-                            </span>
-                            <span className="text-xs text-slate-500">
-                              {isTop ? "Giá cao nhất" : "Đã bị vượt"}
-                            </span>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-
-                {bidTotalPages > 1 && (
-                  <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-[13px] text-slate-600">
-                    <span className="tabular-nums">
-                      Trang {bidPageIndex} / {bidTotalPages}
-                    </span>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={bidPageIndex <= 1}
-                        onClick={() => setBidPageIndex((p) => Math.max(1, p - 1))}
-                        className="min-h-[36px] rounded-lg border border-slate-200 px-3 font-medium text-[#001743] hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-                      >
-                        Trước
-                      </button>
-                      <button
-                        type="button"
-                        disabled={bidPageIndex >= bidTotalPages}
-                        onClick={() => setBidPageIndex((p) => Math.min(bidTotalPages, p + 1))}
-                        className="min-h-[36px] rounded-lg border border-slate-200 px-3 font-medium text-[#001743] hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-                      >
-                        Sau
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </section>
-
-              {/* ── BLOCK 4: COLLAPSIBLE RULES & TECHNICAL PARAMETERS (4th on Mobile, Left col on Desktop) ── */}
-              <div className="order-4 lg:col-start-1 lg:row-start-3 space-y-4">
+              {/* ── BLOCK 3: RULES & TECHNICAL PARAMETERS (3rd on Mobile, Below SIM on Desktop) ── */}
+              <div className="order-3 lg:col-start-1 lg:row-start-2 space-y-4">
                 <CollapsiblePanel
                   title="Quy định phiên"
                   summary={
@@ -1518,7 +1530,7 @@ export default function AuctionDetailPage({
                       ? `Giảm ${formatPrice(auction.dutchDecreaseAmount || 0)} mỗi ${auction.dutchDecreaseIntervalSeconds || 60}s · Thanh toán trong ${auction.paymentGracePeriodHours || 24} giờ`
                       : `Bước giá ${formatPrice(minBidStep)} · Bù giờ +${auction.extensionDurationSeconds || 30}s · Thanh toán trong ${auction.paymentGracePeriodHours || 24} giờ`
                   }
-                  defaultOpen={false}
+                  defaultOpen={true}
                 >
                   <div className="space-y-5 text-sm text-slate-700">
                     <p className="leading-relaxed text-slate-600">

@@ -230,10 +230,10 @@ export default function EkycTab({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50/50 border-b border-slate-100 text-slate-500 font-bold text-[11px]">
-                  <th className="py-2.5 px-4">Mã hồ sơ</th>
-                  <th className="py-2.5 px-4">Thời gian gửi</th>
-                  <th className="py-2.5 px-4">Độ khớp khuôn mặt</th>
-                  <th className="py-2.5 px-4">Trạng thái</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Mã hồ sơ</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Thời gian gửi</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Độ khớp</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Trạng thái</th>
                   <th className="py-2.5 px-4">Ghi chú thẩm định</th>
                 </tr>
               </thead>
@@ -243,31 +243,31 @@ export default function EkycTab({
                   const isItemPending = item.verificationStatus === 0 || item.verificationStatus === "PENDING_VERIFICATION";
                   return (
                     <tr key={item.id || idx} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-2.5 px-4 font-bold text-[#001743] font-mono tabular-nums">
+                      <td className="py-3 px-4 font-bold text-[#001743] font-mono tabular-nums whitespace-nowrap">
                         #{item.id ? item.id.substring(0, 8).toUpperCase() : `KYC-00${idx + 1}`}
                       </td>
-                      <td className="py-2.5 px-4 text-slate-600 font-mono text-[11px]">
+                      <td className="py-3 px-4 text-slate-600 font-mono text-[11px] whitespace-nowrap">
                         {item.submittedAt ? new Date(item.submittedAt).toLocaleString("vi-VN") : "10/09/2026, 10:30"}
                       </td>
-                      <td className="py-2.5 px-4 font-bold text-[#001743] font-mono tabular-nums">
+                      <td className="py-3 px-4 font-bold text-[#001743] font-mono tabular-nums whitespace-nowrap">
                         {item.faceSimilarityScore ? `${item.faceSimilarityScore.toFixed(1)}%` : "99.2%"}
                       </td>
-                      <td className="py-2.5 px-4">
+                      <td className="py-3 px-4 whitespace-nowrap">
                         {isItemVerified ? (
-                          <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-3 py-0.5 rounded-full border border-emerald-200">
-                            Đã duyệt thành công
+                          <span className="inline-flex items-center whitespace-nowrap text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                            Đã duyệt
                           </span>
                         ) : isItemPending ? (
-                          <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-3 py-0.5 rounded-full border border-amber-200">
+                          <span className="inline-flex items-center whitespace-nowrap text-[11px] font-bold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
                             Đang đối soát
                           </span>
                         ) : (
-                          <span className="text-[11px] font-bold text-rose-700 bg-rose-50 px-3 py-0.5 rounded-full border border-rose-200">
+                          <span className="inline-flex items-center whitespace-nowrap text-[11px] font-bold text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200">
                             Bị từ chối
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-6 text-slate-500 text-xs">
+                      <td className="py-3 px-4 text-slate-600 text-xs leading-relaxed">
                         {item.rejectionReason || (isItemVerified ? "Đối soát sinh trắc học thành công" : isItemPending ? "Đang tiến hành đối soát" : "Chưa đạt yêu cầu thẩm định")}
                       </td>
                     </tr>

@@ -201,27 +201,114 @@ function OwnedSimHeroCard({
   onOpenAiValuation: (s: OwnedSim) => void;
 }) {
   const isOwnerVerified = sim.ownershipStatus === "VERIFIED_OWNER";
-  const actionClass = "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 transition-colors motion-reduce:transition-none cursor-pointer";
+  const btnBase =
+    "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 transition-colors motion-reduce:transition-none cursor-pointer";
+  const metaText = [sim.formatRhythmName, sim.categoryNames?.join(", ")].filter(Boolean).join(" · ");
 
   return (
-    <article className="rounded-2xl rounded-tr-[28px] border border-slate-200 border-t-[3px] border-t-[#001743] bg-white p-4 shadow-[0_4px_16px_rgba(0,23,67,.05)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_26px_rgba(0,23,67,.09)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#001743]"><span className="h-4 w-1 rounded-full" style={{ backgroundColor: getCarrierColor(sim.carrier) }} />{sim.carrier}</span>
-        <button type="button" className={`${actionClass} bg-indigo-50 text-indigo-800 hover:bg-indigo-100`} onClick={() => onOpenAiValuation(sim)} aria-label={`Định giá AI cho SIM ${sim.simNumber}`}><Sparkles size={16} aria-hidden="true" />Định giá AI</button>
+    <article className="flex h-full flex-col justify-between rounded-2xl rounded-tr-[26px] border border-slate-200/90 border-t-[3px] border-t-[#001743] bg-white p-4 shadow-[0_4px_16px_rgba(0,23,67,.04)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(0,23,67,.08)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+      <div>
+        {/* Row 1: Carrier + AI Valuation */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex min-w-0 items-center gap-2 text-[13px] font-semibold text-[#001743]">
+            <span
+              className="h-3.5 w-1 shrink-0 rounded-full"
+              style={{ backgroundColor: getCarrierColor(sim.carrier) }}
+            />
+            <span className="truncate">{sim.carrier}</span>
+          </span>
+          <button
+            type="button"
+            className={`${btnBase} h-8 shrink-0 bg-indigo-50 px-2.5 text-indigo-700 hover:bg-indigo-100`}
+            onClick={() => onOpenAiValuation(sim)}
+            aria-label={`Định giá AI cho SIM ${sim.simNumber}`}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span>Định giá AI</span>
+          </button>
+        </div>
+
+        {/* Row 2: SIM Number */}
+        <h3 className="mt-3 mb-2 text-[22px] sm:text-[24px] leading-tight font-extrabold tracking-tight text-[#001743] tabular-nums">
+          <SimNumber value={sim.simNumber} />
+        </h3>
+
+        {/* Row 3: Rhythm/Categories + Verification */}
+        {metaText && (
+          <p className="line-clamp-1 text-xs text-slate-500" title={metaText}>
+            {metaText}
+          </p>
+        )}
+        <p
+          className={`mt-2 inline-flex items-center gap-1.5 text-xs font-medium ${
+            isOwnerVerified ? "text-emerald-700" : "text-amber-700"
+          }`}
+        >
+          {isOwnerVerified ? <ShieldCheck size={14} /> : <Clock size={14} />}
+          <span>{isOwnerVerified ? "Đã xác thực chính chủ" : "Chưa xác thực chính chủ"}</span>
+        </p>
       </div>
-      <h3 className="my-4 text-[clamp(22px,2.4vw,28px)] leading-snug font-extrabold tracking-tight text-[#001743] tabular-nums"><SimNumber value={sim.simNumber} /></h3>
-      <p className="text-xs text-slate-600">{[sim.formatRhythmName, sim.categoryNames?.join(", ")].filter(Boolean).join(" · ")}</p>
-      <p className={`mt-3 inline-flex items-center gap-1.5 text-xs font-medium ${isOwnerVerified ? "text-emerald-700" : "text-amber-800"}`}>
-        {isOwnerVerified ? <ShieldCheck size={14} /> : <Clock size={14} />}{isOwnerVerified ? "Đã xác thực chính chủ" : "Chưa xác thực chính chủ"}
-      </p>
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-3 border-t border-slate-100 pt-3">
-        <div><p className="text-xs text-slate-500">Định giá niêm yết</p><p className="mt-1 text-lg font-bold text-[#001743] tabular-nums">{sim.estimatedValue > 0 ? `${sim.estimatedValue.toLocaleString("vi-VN")} ₫` : "Chưa định giá"}</p></div>
-        <button type="button" className={`${actionClass} bg-[#001743] text-white hover:bg-[#153569]`} onClick={() => onOpenDetail(sim)}>Xem SIM <ArrowRight size={14} /></button>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
-        <button type="button" className={`${actionClass} text-slate-600 hover:bg-slate-50`} onClick={() => onOpenUpdate(sim)}><Pencil size={14} />Sửa</button>
-        <button type="button" className={`${actionClass} text-rose-700 hover:bg-rose-50`} onClick={() => onOpenDelete(sim)}><Trash2 size={14} />Xóa</button>
-        {sim.hasActiveAuction ? <Link className={`${actionClass} ml-auto text-indigo-800 hover:bg-indigo-50`} href={sim.activeAuctionId ? `/auctions/${sim.activeAuctionId}` : `/auctions?keyword=${sim.simNumber.replace(/\D/g, "")}`}>Đang đấu giá</Link> : <button type="button" className={`${actionClass} ml-auto text-indigo-800 hover:bg-indigo-50`} onClick={() => isOwnerVerified ? onOpenAuction(sim) : onOpenVerify(sim)}>{isOwnerVerified ? "Mở đấu giá" : "Xác thực ngay"}</button>}
+
+      {/* Bottom: Valuation + Actions */}
+      <div className="mt-3.5">
+        <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-slate-500">Định giá niêm yết</p>
+            <p className="mt-0.5 truncate font-mono text-base font-bold text-[#001743] tabular-nums">
+              {sim.estimatedValue > 0 ? `${sim.estimatedValue.toLocaleString("vi-VN")} ₫` : "Chưa định giá"}
+            </p>
+          </div>
+          <button
+            type="button"
+            className={`${btnBase} h-9 shrink-0 bg-[#001743] px-3.5 text-white hover:bg-[#153569]`}
+            onClick={() => onOpenDetail(sim)}
+          >
+            <span>Xem SIM</span>
+            <ArrowRight size={14} />
+          </button>
+        </div>
+
+        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              className={`${btnBase} h-8 px-2.5 text-slate-600 hover:bg-slate-100 hover:text-[#001743]`}
+              onClick={() => onOpenUpdate(sim)}
+            >
+              <Pencil size={13} />
+              <span>Sửa</span>
+            </button>
+            <button
+              type="button"
+              className={`${btnBase} h-8 px-2.5 text-rose-600 hover:bg-rose-50 hover:text-rose-700`}
+              onClick={() => onOpenDelete(sim)}
+            >
+              <Trash2 size={13} />
+              <span>Xóa</span>
+            </button>
+          </div>
+
+          {sim.hasActiveAuction ? (
+            <Link
+              className={`${btnBase} h-8 shrink-0 bg-indigo-50/80 px-3 text-indigo-700 hover:bg-indigo-100`}
+              href={
+                sim.activeAuctionId
+                  ? `/auctions/${sim.activeAuctionId}`
+                  : `/auctions?keyword=${sim.simNumber.replace(/\D/g, "")}`
+              }
+            >
+              Đang đấu giá
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className={`${btnBase} h-8 shrink-0 bg-indigo-50/80 px-3 text-indigo-700 hover:bg-indigo-100`}
+              onClick={() => (isOwnerVerified ? onOpenAuction(sim) : onOpenVerify(sim))}
+            >
+              {isOwnerVerified ? "Mở đấu giá" : "Xác thực ngay"}
+            </button>
+          )}
+        </div>
       </div>
     </article>
   );
@@ -708,7 +795,7 @@ export default function OwnedSimsTab({
         </div>
       ) : viewMode === "grid" ? (
         /* ════ CHẾ ĐỘ 1: GRID VIEW (HERO CARD HEADER DESIGN) ════ */
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 animate-fade-up">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 animate-fade-up">
           {ownedSims.map((sim) => (
             <OwnedSimHeroCard
               key={sim.id}
