@@ -4,7 +4,6 @@ import React, { Suspense, useState, useEffect, useCallback, useRef } from "react
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/layout/Navbar";
-import Footer from "@/components/layout/Footer";
 import { authService } from "@/services/authService";
 import { walletService } from "@/services/walletService";
 import { ekycService, IdentityVerificationDto } from "@/services/ekycService";
@@ -84,7 +83,7 @@ function ProfilePageInner() {
       walletService
         .getMyWallet()
         .then((data) => setWallet(data))
-        .catch(() => {});
+        .catch(() => { });
     }
   };
 
@@ -116,11 +115,11 @@ function ProfilePageInner() {
         authService
           .getProfile()
           .then((data) => setProfile(data))
-          .catch(() => {}),
+          .catch(() => { }),
         walletService
           .getMyWallet()
           .then((data) => setWallet(data))
-          .catch(() => {}),
+          .catch(() => { }),
         fetchKyc(),
       ]).finally(() => setLoading(false));
     } else {
@@ -226,9 +225,8 @@ function ProfilePageInner() {
           addToast({
             type: "success",
             title: "Rút tiền thành công",
-            message: `Đã tạo lệnh rút ${tx.amount.toLocaleString("vi-VN")} ₫ về ${
-              tx.destinationBankName || "ngân hàng"
-            }.`,
+            message: `Đã tạo lệnh rút ${tx.amount.toLocaleString("vi-VN")} ₫ về ${tx.destinationBankName || "ngân hàng"
+              }.`,
           });
         }}
       />
@@ -297,9 +295,8 @@ function ProfilePageInner() {
 
                 {/* Status Indicator Dot */}
                 <div
-                  className={`absolute -bottom-1 -right-1 grid h-5.5 w-5.5 place-items-center rounded-full border-2 border-white text-white ${
-                    isEkycVerified ? "bg-emerald-600" : "bg-amber-500"
-                  }`}
+                  className={`absolute -bottom-1 -right-1 grid h-5.5 w-5.5 place-items-center rounded-full border-2 border-white text-white ${isEkycVerified ? "bg-emerald-600" : "bg-amber-500"
+                    }`}
                   title={isEkycVerified ? "Tài khoản đã xác minh eKYC" : "Tài khoản chưa hoàn tất eKYC"}
                 >
                   {isEkycVerified ? <Check size={12} strokeWidth={2.5} /> : <Clock size={10} />}
@@ -365,8 +362,8 @@ function ProfilePageInner() {
                   const sizeClass = formatted.length > 15
                     ? "text-base sm:text-lg"
                     : formatted.length > 11
-                    ? "text-lg sm:text-xl"
-                    : "text-xl sm:text-2xl";
+                      ? "text-lg sm:text-xl"
+                      : "text-xl sm:text-2xl";
                   return (
                     <div className={`${sizeClass} font-mono font-bold text-[#001743] tabular-nums leading-tight truncate`} title={`${formatted} ₫`}>
                       {formatted}{" "}
@@ -425,11 +422,10 @@ function ProfilePageInner() {
                     type="button"
                     onClick={() => handleTabChange(tab.key)}
                     aria-current={isActive ? "page" : undefined}
-                    className={`w-full flex items-center gap-2.5 rounded-full px-3 py-2 text-xs transition-all duration-150 cursor-pointer ${
-                      isActive
-                        ? "bg-[#001743] text-white font-bold shadow-xs"
-                        : "text-slate-600 hover:text-[#001743] hover:bg-slate-100 font-semibold"
-                    }`}
+                    className={`w-full flex items-center gap-2.5 rounded-full px-3 py-2 text-xs transition-all duration-150 cursor-pointer ${isActive
+                      ? "bg-[#001743] text-white font-bold shadow-xs"
+                      : "text-slate-600 hover:text-[#001743] hover:bg-slate-100 font-semibold"
+                      }`}
                   >
                     <Icon size={14} />
                     <span>{tab.label}</span>
@@ -515,8 +511,6 @@ function ProfilePageInner() {
           background-color: #94a3b8;
         }
       `}</style>
-
-      <Footer />
     </div>
   );
 }

@@ -354,7 +354,7 @@ function CameraCapture({
 
       if (videoRef.current) {
         videoRef.current.srcObject = newStream;
-        await videoRef.current.play().catch(() => {});
+        await videoRef.current.play().catch(() => { });
       }
     } catch (err: any) {
       console.error("Camera access error:", err);
@@ -984,10 +984,10 @@ function EkycWizardModal({
                         background: s.hasError
                           ? "#DC2626"
                           : s.isDone
-                          ? "#16A34A"
-                          : isCurrent
-                          ? "#001743"
-                          : "#E5E7EB",
+                            ? "#16A34A"
+                            : isCurrent
+                              ? "#001743"
+                              : "#E5E7EB",
                         color: s.hasError || s.isDone || isCurrent ? "#FFFFFF" : "#6B7280",
                         transition: "all 0.2s ease",
                       }}
@@ -1008,10 +1008,10 @@ function EkycWizardModal({
                           color: s.hasError
                             ? "#DC2626"
                             : isCurrent
-                            ? "#001743"
-                            : s.isDone
-                            ? "#16A34A"
-                            : "#6B7280",
+                              ? "#001743"
+                              : s.isDone
+                                ? "#16A34A"
+                                : "#6B7280",
                         }}
                       >
                         {s.label}
@@ -1090,8 +1090,8 @@ function EkycWizardModal({
                     {errorDetails.targetStep === 1
                       ? "Lỗi đối soát CCCD"
                       : errorDetails.targetStep === 3
-                      ? "Lỗi so khớp khuôn mặt"
-                      : "Lỗi xác thực eKYC"}
+                        ? "Lỗi so khớp khuôn mặt"
+                        : "Lỗi xác thực eKYC"}
                   </span>
                   <div style={{ fontSize: 14, fontWeight: 800, color: "#991B1B" }}>
                     {errorDetails.title}
@@ -1647,81 +1647,81 @@ function EkycWizardModal({
               width: "100%",
             }}
           >
-          {analysisResult && (
-            <>
-              <button
-                type="button"
-                disabled={confirming}
-                onClick={() => setAnalysisResult(null)}
-                className="btn-outline"
-                style={{ padding: "8px 16px", fontSize: 12.5, borderRadius: 6 }}
-              >
-                ← Kiểm tra lại ảnh
-              </button>
+            {analysisResult && (
+              <>
+                <button
+                  type="button"
+                  disabled={confirming}
+                  onClick={() => setAnalysisResult(null)}
+                  className="btn-outline"
+                  style={{ padding: "8px 16px", fontSize: 12.5, borderRadius: 6 }}
+                >
+                  ← Kiểm tra lại ảnh
+                </button>
 
-            </>
-          )}
+              </>
+            )}
 
-          {!analysisResult && step === 1 && (
-            <>
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2 text-xs font-bold shadow-2xs transition-all cursor-pointer"
-              >
-                Hủy bỏ
-              </button>
-              <button
-                type="button"
-                disabled={!frontImage}
-                onClick={() => setStep(2)}
-                className="rounded-full bg-[#001743] hover:bg-[#002875] text-white px-5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-navy-950/15 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
-              >
-                Tiếp tục sang Bước 2 <Icons.ArrowRight size={16} />
-              </button>
-            </>
-          )}
+            {!analysisResult && step === 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2 text-xs font-bold shadow-2xs transition-all cursor-pointer"
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="button"
+                  disabled={!frontImage}
+                  onClick={() => setStep(2)}
+                  className="rounded-full bg-[#001743] hover:bg-[#002875] text-white px-5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-navy-950/15 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                >
+                  Tiếp tục sang Bước 2 <Icons.ArrowRight size={16} />
+                </button>
+              </>
+            )}
 
-          {!analysisResult && step === 2 && (
-            <>
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className="rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2 text-xs font-bold shadow-2xs transition-all cursor-pointer"
-              >
-                ← Quay lại Bước 1
-              </button>
-              <button
-                type="button"
-                disabled={!backImage}
-                onClick={() => setStep(3)}
-                className="rounded-full bg-[#001743] hover:bg-[#002875] text-white px-5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-navy-950/15 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
-              >
-                Tiếp tục sang Bước 3 <Icons.ArrowRight size={16} />
-              </button>
-            </>
-          )}
+            {!analysisResult && step === 2 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2 text-xs font-bold shadow-2xs transition-all cursor-pointer"
+                >
+                  ← Quay lại Bước 1
+                </button>
+                <button
+                  type="button"
+                  disabled={!backImage}
+                  onClick={() => setStep(3)}
+                  className="rounded-full bg-[#001743] hover:bg-[#002875] text-white px-5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-navy-950/15 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                >
+                  Tiếp tục sang Bước 3 <Icons.ArrowRight size={16} />
+                </button>
+              </>
+            )}
 
-          {!analysisResult && step === 3 && (
-            <>
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                className="rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2 text-xs font-bold shadow-2xs transition-all cursor-pointer"
-              >
-                ← Quay lại Bước 2
-              </button>
-              <button
-                type="button"
-                disabled={submitting || !frontImage || !backImage || !selfieImage}
-                onClick={handleSubmitAll}
-                className="rounded-full bg-[#001743] hover:bg-[#002875] text-white px-6 py-2 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-navy-950/15 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
-              >
-                <Icons.ShieldCheck size={16} />
-                {submitting ? "Đang gửi hồ sơ thẩm định..." : "Gửi hồ sơ thẩm định eKYC"}
-              </button>
-            </>
-          )}
+            {!analysisResult && step === 3 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2 text-xs font-bold shadow-2xs transition-all cursor-pointer"
+                >
+                  ← Quay lại Bước 2
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting || !frontImage || !backImage || !selfieImage}
+                  onClick={handleSubmitAll}
+                  className="rounded-full bg-[#001743] hover:bg-[#002875] text-white px-6 py-2 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-navy-950/15 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                >
+                  <Icons.ShieldCheck size={16} />
+                  {submitting ? "Đang gửi hồ sơ thẩm định..." : "Gửi hồ sơ thẩm định eKYC"}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
