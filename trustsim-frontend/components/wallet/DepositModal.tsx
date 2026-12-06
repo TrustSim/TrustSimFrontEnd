@@ -1,140 +1,215 @@
-/* Hallmark · component: modal · genre: soft-cloud-navy · theme: trustsim-navy
- * states: default · hover · focus-visible · active · disabled · loading · error · success
- * compliance: TRUSTSIM_DESIGN_SYSTEM.md (Soft-Cloud Navy, compact no-scroll layout, pill buttons, tabular-nums)
- */
-
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
-import Image from "next/image";
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
-  X,
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
   Check,
   Copy,
-  CheckCircle2,
-  ArrowRight,
-  ArrowLeft,
+  Download,
   Loader2,
-  Clock,
-  ShieldCheck,
-  QrCode,
-  Sparkles,
-  AlertCircle,
+  X,
 } from "lucide-react";
 import { addDemoDeposit, walletService } from "@/services/walletService";
 import type { DepositResponseDto } from "@/types/wallet";
 import { financialValidators } from "@/utils/validators";
+import {
+  WALLET_FOCUS_RING,
+  WALLET_MODAL_HEAD_STYLE,
+  WALLET_NAVY_CARD_STYLE,
+  WALLET_PRIMARY_BTN_STYLE,
+  formatDateTimeVi,
+  formatVnd,
+  numberToVietnameseWords,
+} from "./walletFormatters";
 
 export interface DepositModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: () => void;
   initialAmount?: number;
+  availableBalance?: number;
 }
 
-const PRESET_AMOUNTS = [
-  { label: "50k", full: "50.000 ₫", val: 50_000 },
-  { label: "100k", full: "100.000 ₫", val: 100_000 },
-  { label: "200k", full: "200.000 ₫", val: 200_000 },
-  { label: "500k", full: "500.000 ₫", val: 500_000 },
-  { label: "1.000k", full: "1.000.000 ₫", val: 1_000_000 },
-  { label: "2.000k", full: "2.000.000 ₫", val: 2_000_000 },
-  { label: "5.000k", full: "5.000.000 ₫", val: 5_000_000 },
-  { label: "10.000k", full: "10.000.000 ₫", val: 10_000_000 },
+const DEPOSIT_PRESETS = [
+  200_000,
+  500_000,
+  1_000_000,
+  2_000_000,
+  5_000_000,
+  10_000_000,
 ];
+
+const DEPOSIT_STEPS = ["Chọn số tiền", "Chuyển khoản QR", "Hoàn tất"];
 
 const DEMO_DEPOSIT_ENABLED =
   process.env.NODE_ENV !== "production" &&
   process.env.NEXT_PUBLIC_ENABLE_DEMO_DEPOSIT !== "false";
+
+function formatCountdown(secs: number): string {
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
 export const DepositModal: React.FC<DepositModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
   initialAmount = 500_000,
+  availableBalance,
 }) => {
-  const [amount, setAmount] = useState<number>(initialAmount);
+  if (!isOpen || typeof document === "undefined") {
+    return null;
+  }
+
+  return createPortal(
+    <DepositModalContent
+      onClose={onClose}
+      onSuccess={onSuccess}
+      initialAmount={initialAmount}
+      availableBalance={availableBalance}
+    />,
+    document.body
+  );
+};
+
+interface DepositModalContentProps {
+  onClose: () => void;
+  onSuccess?: () => void;
+  initialAmount: number;
+  availableBalance?: number;
+}
+
+function DepositModalContent({
+  onClose,
+  onSuccess,
+  initialAmount,
+  availableBalance,
+}: DepositModalContentProps) {
+  const startAmount = initialAmount > 0 ? initialAmount : 500_000;
+
+  const [amount, setAmount] = useState<number>(startAmount);
   const [customInput, setCustomInput] = useState<string>(
-    initialAmount > 0 ? initialAmount.toLocaleString("vi-VN") : ""
+    startAmount.toLocaleString("vi-VN")
+  );
+  const [walletBalance, setWalletBalance] = useState<number | null>(
+    availableBalance ?? null
   );
   const [loading, setLoading] = useState<boolean>(false);
   const [depositData, setDepositData] = useState<DepositResponseDto | null>(null);
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
   const [isDemoDeposit, setIsDemoDeposit] = useState<boolean>(false);
+  const [completedAt, setCompletedAt] = useState<string>("");
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [downloadingQr, setDownloadingQr] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
   const [timeLeft, setTimeLeft] = useState<number>(1800);
   const [autoCloseCountdown, setAutoCloseCountdown] = useState<number>(3);
 
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const onSuccessRef = useRef(onSuccess);
-  onSuccessRef.current = onSuccess;
   const hasNotifiedRef = useRef<boolean>(false);
   const idempotencyKeyRef = useRef<string>("");
 
   useEffect(() => {
-    if (isOpen) {
-      const startAmount = initialAmount > 0 ? initialAmount : 500_000;
-      setAmount(startAmount);
-      setCustomInput(startAmount.toLocaleString("vi-VN"));
-      setDepositData(null);
-      setIsCompleted(false);
-      setIsDemoDeposit(false);
-      setError("");
-      setTimeLeft(1800);
-      setAutoCloseCountdown(3);
-      hasNotifiedRef.current = false;
-      idempotencyKeyRef.current = `DEP-${Date.now()}-${Math.random().toString(36).substring(2, 10)}`;
-    }
-  }, [isOpen, initialAmount]);
+    onCloseRef.current = onClose;
+    onSuccessRef.current = onSuccess;
+  }, [onClose, onSuccess]);
+
+  useEffect(() => {
+    idempotencyKeyRef.current = `DEP-${Date.now()}-${Math.random().toString(36).substring(2, 10)}`;
+  }, []);
+
+  // Load current wallet balance if caller didn't pass it
+  useEffect(() => {
+    if (availableBalance !== undefined) return;
+    let active = true;
+    walletService
+      .getMyWallet()
+      .then((w) => {
+        if (active && typeof w.availableBalance === "number") {
+          setWalletBalance(w.availableBalance);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [availableBalance]);
+
+  // Body scroll lock & Escape key
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !loading) {
+        e.stopPropagation();
+        if (isCompleted && onSuccessRef.current) onSuccessRef.current();
+        onCloseRef.current();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [loading, isCompleted]);
 
   // Auto-polling SePay Webhook
   useEffect(() => {
-    if (!depositData?.transactionId || isCompleted || !isOpen) return;
+    if (!depositData?.transactionId || isCompleted) return;
 
     let isPolling = true;
 
     const checkTransactionStatus = async () => {
       try {
-        const tx = await walletService.getTransactionById(depositData.transactionId);
+        const tx = await walletService.getTransactionById(
+          depositData.transactionId
+        );
         if (!isPolling) return;
 
-        const status = String(tx?.transactionStatus ?? (tx as any)?.status ?? "").toUpperCase();
-        const isDone =
-          status === "COMPLETED" ||
-          (tx?.transactionStatus as any) === 1 ||
-          (tx as any)?.status === 1;
+        const rawStatus =
+          tx?.transactionStatus ??
+          (tx as unknown as { status?: string | number })?.status ??
+          "";
+        const status = String(rawStatus).toUpperCase();
+        const isDone = status === "COMPLETED" || status === "1";
 
         if (isDone) {
+          setCompletedAt(formatDateTimeVi(tx?.completedAt || new Date()));
           setIsCompleted(true);
         }
       } catch {
-        // Bỏ qua lỗi mạng tạm thời
+        // Bỏ qua lỗi mạng tạm thời khi đối soát
       }
     };
 
     checkTransactionStatus();
-    const pollInterval = setInterval(checkTransactionStatus, 2500);
+    const pollInterval = window.setInterval(checkTransactionStatus, 2500);
 
     return () => {
       isPolling = false;
-      clearInterval(pollInterval);
+      window.clearInterval(pollInterval);
     };
-  }, [depositData?.transactionId, isCompleted, isOpen]);
+  }, [depositData?.transactionId, isCompleted]);
 
-  // Bộ đếm thời gian mã QR (30 phút)
+  // QR 30-minute countdown timer
   useEffect(() => {
     if (!depositData || timeLeft <= 0 || isCompleted) return;
-    const timer = setInterval(() => {
+    const timer = window.setInterval(() => {
       setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
-    return () => clearInterval(timer);
+    return () => window.clearInterval(timer);
   }, [depositData, timeLeft, isCompleted]);
 
-  // Hoàn tất nạp tiền
+  // Auto-notify & auto-close after deposit completes
   useEffect(() => {
-    if (!isCompleted || !isOpen) return;
+    if (!isCompleted) return;
 
     if (!hasNotifiedRef.current) {
       hasNotifiedRef.current = true;
@@ -146,7 +221,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
             detail: {
               type: "success",
               title: "Nạp tiền thành công!",
-              message: `Tài khoản của bạn đã được cộng +${depositAmount.toLocaleString("vi-VN")} ₫.`,
+              message: `Ví của bạn đã được ghi có +${formatVnd(depositAmount)}.`,
               duration: 5000,
             },
           })
@@ -158,22 +233,21 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       }
     }
 
-    setAutoCloseCountdown(3);
-    const countdownInterval = setInterval(() => {
+    const countdownInterval = window.setInterval(() => {
       setAutoCloseCountdown((prev) => Math.max(0, prev - 1));
     }, 1000);
 
-    const closeTimeout = setTimeout(() => {
+    const closeTimeout = window.setTimeout(() => {
       onCloseRef.current();
     }, 3000);
 
     return () => {
-      clearInterval(countdownInterval);
-      clearTimeout(closeTimeout);
+      window.clearInterval(countdownInterval);
+      window.clearTimeout(closeTimeout);
     };
-  }, [isCompleted, isOpen, depositData, amount]);
+  }, [isCompleted, depositData, amount]);
 
-  if (!isOpen) return null;
+  const currentStep = isCompleted ? 3 : depositData ? 2 : 1;
 
   const handleSelectPreset = (val: number) => {
     setAmount(val);
@@ -186,6 +260,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     if (!raw) {
       setAmount(0);
       setCustomInput("");
+      setError("");
       return;
     }
     const val = parseInt(raw, 10);
@@ -223,8 +298,12 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       } else {
         setTimeLeft(1800);
       }
-    } catch (err: any) {
-      setError(err.message || "Không thể tạo yêu cầu nạp tiền. Vui lòng thử lại.");
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Không thể tạo yêu cầu nạp tiền. Vui lòng thử lại."
+      );
     } finally {
       setLoading(false);
     }
@@ -239,16 +318,17 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
     setLoading(true);
     setError("");
-    const demoTransactionCode = `DEMO-${Date.now().toString(36).toUpperCase()}`;
+    const demoCode = `DEMO-${Date.now().toString(36).toUpperCase()}`;
 
     window.setTimeout(() => {
       addDemoDeposit(amount);
       setIsDemoDeposit(true);
+      setCompletedAt(formatDateTimeVi(new Date()));
       setDepositData({
-        transactionId: demoTransactionCode,
-        transactionCode: demoTransactionCode,
+        transactionId: demoCode,
+        transactionCode: demoCode,
         amount,
-        transferContent: "Nạp tiền giả lập",
+        transferContent: "Nap tien gia lap",
         qrCodeUrl: "",
         expiredAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
       });
@@ -260,330 +340,516 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   const handleCopy = (text: string, field: string) => {
     navigator.clipboard.writeText(text);
     setCopiedField(field);
-    setTimeout(() => setCopiedField(null), 2000);
+    window.setTimeout(() => {
+      setCopiedField((prev) => (prev === field ? null : prev));
+    }, 1800);
   };
 
-  const formatCountdown = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  const handleDownloadQr = async () => {
+    if (!depositData?.qrCodeUrl) return;
+    setDownloadingQr(true);
+    try {
+      const response = await fetch(depositData.qrCodeUrl);
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = `TrustSim-VietQR-${depositData.transactionCode || "nap-tien"}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(objectUrl);
+      setCopiedField("qr");
+      window.setTimeout(() => {
+        setCopiedField((prev) => (prev === "qr" ? null : prev));
+      }, 1800);
+    } catch {
+      window.open(depositData.qrCodeUrl, "_blank", "noopener,noreferrer");
+    } finally {
+      setDownloadingQr(false);
+    }
   };
 
-  const handleComplete = () => {
-    if (onSuccessRef.current) onSuccessRef.current();
+  const handleClose = () => {
+    if (loading) return;
+    if (isCompleted && onSuccessRef.current) onSuccessRef.current();
     onCloseRef.current();
   };
 
+  const isValidAmount = amount >= 10_000 && amount <= 500_000_000;
+  const headerTitle =
+    currentStep === 3
+      ? "Biên lai nạp tiền điện tử"
+      : currentStep === 2
+        ? "Quét mã VietQR để nạp tiền"
+        : "Nạp tiền vào ví TrustSim";
+
+  const headerSubtitle =
+    currentStep === 3
+      ? "Giao dịch đã được ghi có vào ví khả dụng của bạn"
+      : currentStep === 2
+        ? "Mở ứng dụng ngân hàng bất kỳ để quét mã và hoàn tất chuyển khoản"
+        : "Chuyển khoản nhanh 24/7 · Miễn phí giao dịch · Tự động ghi có";
+
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-xs transition-opacity duration-150 animate-in fade-in"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !loading) {
-          if (isCompleted && onSuccessRef.current) onSuccessRef.current();
-          onCloseRef.current();
-        }
+      className="fixed inset-0 z-[10050] flex items-center justify-center bg-[#001743]/45 p-3 sm:p-5 backdrop-blur-[2px]"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) handleClose();
       }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="deposit-modal-title"
     >
-      <div className="relative w-full max-w-lg bg-white rounded-3xl border border-slate-100 shadow-[0_20px_60px_-15px_rgba(0,23,67,0.2)] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
-        {/* Modal Header - Compact & Sleek */}
-        <div className="px-5 py-3.5 border-b border-slate-100 bg-gradient-to-b from-slate-50/90 to-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#001743] flex items-center justify-center shadow-xs text-white shrink-0">
-              <Image
-                src="/logo/S-White-Logo.png"
-                alt="TrustSim"
-                width={20}
-                height={20}
-                className="w-4.5 h-4.5 object-contain"
-              />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 id="deposit-modal-title" className="text-sm font-bold text-[#001743] tracking-tight">
-                  {isCompleted
-                    ? "Nạp tiền thành công"
-                    : depositData
-                    ? "Quét mã VietQR SePay"
-                    : "Nạp tiền vào ví TrustSim"}
-                </h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  Tự động 24/7
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 font-medium">
-                {isCompleted
-                  ? "Số dư khả dụng đã được cập nhật"
-                  : depositData
-                  ? "Mở App Ngân hàng quét QR để vào ví tức thì"
-                  : "Cổng NAPAS 24/7 · Nạp tối thiểu 10.000 ₫"}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="deposit-modal-title"
+        className="flex max-h-[min(92vh,720px)] w-full max-w-[560px] flex-col overflow-hidden rounded-[24px] border border-white/85 bg-white text-[#0B1630] shadow-[0_24px_64px_rgba(0,23,67,0.22)]"
+      >
+        {/* ─── HEADER + STEP INDICATOR ─────────────────────────── */}
+        <div
+          style={WALLET_MODAL_HEAD_STYLE}
+          className="shrink-0 border-b border-[rgba(0,23,67,0.08)] px-5 py-4 sm:px-6"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2
+                id="deposit-modal-title"
+                className="text-lg font-semibold tracking-[-0.03em] text-[#0B1630] m-0"
+              >
+                {headerTitle}
+              </h2>
+              <p className="mt-0.5 text-xs text-[#5B6477] m-0">
+                {headerSubtitle}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={handleClose}
+              disabled={loading}
+              aria-label="Đóng"
+              className={`inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[rgba(0,23,67,0.10)] bg-white text-[#5B6477] transition-colors hover:border-[rgba(0,23,67,0.22)] hover:text-[#001743] disabled:opacity-40 ${WALLET_FOCUS_RING}`}
+            >
+              <X size={17} strokeWidth={2} aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (isCompleted && onSuccessRef.current) onSuccessRef.current();
-              onCloseRef.current();
-            }}
-            disabled={loading}
-            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-400 hover:text-[#001743] transition-all cursor-pointer focus-visible:outline-none disabled:opacity-40"
-            aria-label="Đóng"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          {/* 3-Step Indicator */}
+          <div className="mt-3.5 flex items-center gap-2 text-xs">
+            {DEPOSIT_STEPS.map((label, idx) => {
+              const num = idx + 1;
+              const done = num < currentStep;
+              const active = num === currentStep;
+              return (
+                <div
+                  key={label}
+                  className={`flex items-center gap-1.5 ${
+                    idx < DEPOSIT_STEPS.length - 1 ? "flex-1 min-w-0" : "shrink-0"
+                  }`}
+                >
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                      done
+                        ? "bg-[#E8F8EF] text-[#116B3C]"
+                        : active
+                          ? "bg-[#001743] text-white"
+                          : "bg-[rgba(0,23,67,0.07)] text-[#8B95A8]"
+                    }`}
+                  >
+                    {done ? <Check size={12} strokeWidth={2.6} /> : num}
+                  </span>
+                  <span
+                    className={`truncate font-semibold ${
+                      active
+                        ? "text-[#0B1630]"
+                        : done
+                          ? "text-[#116B3C]"
+                          : "text-[#8B95A8]"
+                    }`}
+                  >
+                    {label}
+                  </span>
+                  {idx < DEPOSIT_STEPS.length - 1 && (
+                    <span
+                      className={`h-px flex-1 ${
+                        done ? "bg-[#116B3C]/35" : "bg-[rgba(0,23,67,0.10)]"
+                      }`}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Modal Content - Everything within sight, NO SCROLL */}
-        <div className="p-5">
-          {isCompleted ? (
-            /* ═══ BƯỚC 3: DIGITAL FINANCIAL RECEIPT ═══ */
-            <div className="flex flex-col items-center text-center py-1">
-              <div className="w-12 h-12 rounded-full bg-emerald-50 border-2 border-emerald-300 text-emerald-600 flex items-center justify-center mb-2 shadow-xs">
-                <CheckCircle2 className="w-7 h-7" />
-              </div>
-
-              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 mb-1">
-                Giao Dịch Đã Quyết Toán
-              </span>
-              <h3 className="text-base font-bold text-[#001743]">Nạp tiền thành công!</h3>
-              <div className="text-2xl font-black text-emerald-600 font-mono tabular-nums my-1">
-                +{(depositData?.amount ?? amount).toLocaleString("vi-VN")}{" "}
-                <span className="text-xs font-bold">₫</span>
-              </div>
-              <p className="text-xs text-slate-500 mb-3">
-                Số dư đã sẵn sàng để tham gia đấu giá hoặc thanh toán hợp đồng.
-              </p>
-
-              {/* Receipt Summary Box */}
-              <div className="w-full bg-slate-50 border border-slate-200/80 rounded-xl p-3 mb-3 text-xs text-slate-600 flex flex-col gap-1.5 text-left">
-                <div className="flex justify-between items-center pb-1.5 border-b border-slate-200/70 text-[11px]">
-                  <span className="font-semibold text-slate-400">Mã giao dịch:</span>
-                  <span className="font-mono font-bold text-[#001743]">
-                    {depositData?.transactionCode || "GD-SEPAY-SUCCESS"}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-[11px]">
-                  <span className="text-slate-500">Kênh thanh toán:</span>
-                  <span className="font-semibold text-[#001743]">
-                    {isDemoDeposit ? "Giả lập nạp tiền" : "VietQR SePay (24/7)"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Auto close progress */}
-              <p className="text-[11px] text-slate-400 mb-3">
-                Cửa sổ tự đóng sau <strong className="text-slate-700 font-mono">{autoCloseCountdown}s</strong>…
-              </p>
-
-              <button
-                type="button"
-                onClick={handleComplete}
-                className="w-full py-2.5 px-5 rounded-full bg-[#001743] hover:bg-[#0A2558] text-white text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-98"
+        {/* ─── BODY ────────────────────────────────────────────── */}
+        <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
+          {currentStep === 1 && (
+            <div className="space-y-5">
+              {/* Destination Account Card (Style A Navy) */}
+              <div
+                style={WALLET_NAVY_CARD_STYLE}
+                className="flex items-center justify-between gap-3 rounded-[18px] px-4 py-3.5 text-white"
               >
-                Xác nhận & Đóng
-              </button>
-            </div>
-          ) : !depositData ? (
-            /* ═══ BƯỚC 1: NHẬP SỐ TIỀN & TẠO QR ═══ */
-            <div className="flex flex-col gap-3">
-              {/* Input Amount */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-bold text-[#001743]">
-                    Số tiền cần nạp (VNĐ) <span className="text-rose-500">*</span>
+                <div>
+                  <div className="text-xs text-[#B9C6FF]">Nạp vào tài khoản</div>
+                  <div className="mt-0.5 text-sm font-semibold">
+                    Ví khả dụng TrustSim
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-xs text-white/65">
+                    {walletBalance !== null ? "Số dư hiện có" : "Phí giao dịch"}
+                  </div>
+                  <div className="mt-0.5 text-sm font-semibold tabular-nums">
+                    {walletBalance !== null
+                      ? formatVnd(walletBalance)
+                      : "Miễn phí (0 ₫)"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Amount Input + Vietnamese Words */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <label
+                    htmlFor="deposit-amount-input"
+                    className="font-semibold text-[#0B1630]"
+                  >
+                    Số tiền muốn nạp
                   </label>
-                  <span className="text-[11px] text-slate-400">
-                    Tối thiểu: <strong className="text-slate-600 font-mono">10.000 ₫</strong>
+                  <span className="text-[#8B95A8]">
+                    10.000 ₫ – 500.000.000 ₫
                   </span>
                 </div>
-
                 <div className="relative">
                   <input
+                    id="deposit-amount-input"
                     type="text"
+                    inputMode="numeric"
                     value={customInput}
                     onChange={handleCustomInputChange}
-                    placeholder="Nhập số tiền (VD: 500.000)"
+                    placeholder="0"
                     autoFocus
-                    className={`w-full py-2.5 pl-3.5 pr-12 text-base font-black font-mono tabular-nums text-[#001743] bg-slate-50/70 border rounded-xl outline-none transition-all focus:bg-white ${
+                    className={`h-[52px] w-full rounded-2xl border bg-[#F7F8FD] px-4 pr-14 text-2xl font-bold tracking-[-0.02em] text-[#001743] tabular-nums transition-colors focus:bg-white ${WALLET_FOCUS_RING} ${
                       error
-                        ? "border-rose-400 ring-2 ring-rose-100"
-                        : "border-slate-200 hover:border-slate-300 focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10"
+                        ? "border-[#B80018]"
+                        : "border-[rgba(0,23,67,0.14)] focus:border-[#4C5FD5]"
                     }`}
                   />
-                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 font-mono">
-                    ₫
+                  <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm font-semibold text-[#8B95A8]">
+                    VNĐ
                   </span>
                 </div>
-
-                {error && (
-                  <p className="text-[11px] text-rose-600 font-medium mt-1 flex items-center gap-1">
-                    <AlertCircle size={12} className="shrink-0" />
+                {error ? (
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-[#B80018] m-0">
+                    <AlertCircle size={13} className="shrink-0" aria-hidden="true" />
                     <span>{error}</span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-[#5B6477] m-0">
+                    {numberToVietnameseWords(amount)}
                   </p>
                 )}
               </div>
 
-              {/* Preset Chips */}
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
-                  Chọn nhanh hạn mức:
-                </label>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {PRESET_AMOUNTS.map((item) => {
-                    const isSelected = amount === item.val;
+              {/* Preset Amount Pills */}
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-[#8B95A8]">
+                  Chọn nhanh mệnh giá
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {DEPOSIT_PRESETS.map((val) => {
+                    const selected = amount === val;
                     return (
                       <button
-                        key={item.val}
+                        key={val}
                         type="button"
-                        onClick={() => handleSelectPreset(item.val)}
-                        className={`py-1.5 px-1 text-xs rounded-full border font-mono tabular-nums transition-all text-center cursor-pointer active:scale-95 ${
-                          isSelected
-                            ? "bg-[#001743] text-white border-[#001743] font-bold shadow-xs"
-                            : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200 font-medium"
+                        onClick={() => handleSelectPreset(val)}
+                        className={`min-h-[40px] cursor-pointer rounded-full border text-xs font-semibold tabular-nums transition-all ${WALLET_FOCUS_RING} ${
+                          selected
+                            ? "border-[#001743] bg-[#001743] text-white"
+                            : "border-[rgba(0,23,67,0.10)] bg-white text-[#0B1630] hover:border-[#4C5FD5] hover:bg-[#F4F6FF]"
                         }`}
                       >
-                        {item.full}
+                        {formatVnd(val)}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* VietQR Note & Demo Sandbox in one compact row */}
-              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
-                <div className="flex items-center gap-2 text-slate-600 text-[11px]">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>VietQR SePay tự động 24/7 · Vào ví sau 5–30s</span>
+              {/* Fee & Channel Summary */}
+              <div className="space-y-1.5 border-t border-dashed border-[rgba(0,23,67,0.12)] pt-3.5 text-xs">
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5B6477]">Phương thức</span>
+                  <span className="font-semibold text-[#0B1630]">
+                    Chuyển khoản nhanh mã VietQR
+                  </span>
                 </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5B6477]">Phí giao dịch</span>
+                  <span className="font-semibold text-[#116B3C]">
+                    Miễn phí (0 ₫)
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5B6477]">Thời gian ghi có dự kiến</span>
+                  <span className="font-semibold text-[#0B1630]">
+                    Tự động sau 5 – 30 giây
+                  </span>
+                </div>
+              </div>
+
+              {/* Actions */}
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleCreateDeposit}
+                  disabled={loading || !isValidAmount}
+                  style={
+                    loading || !isValidAmount ? undefined : WALLET_PRIMARY_BTN_STYLE
+                  }
+                  className={`flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition-all disabled:cursor-not-allowed disabled:bg-[#E5E8F0] disabled:text-[#8B95A8] ${WALLET_FOCUS_RING} ${
+                    loading || !isValidAmount
+                      ? ""
+                      : "text-white hover:-translate-y-px"
+                  }`}
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                      <span>Đang tạo mã VietQR…</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        Tiếp tục · Tạo mã QR{" "}
+                        {isValidAmount ? formatVnd(amount) : ""}
+                      </span>
+                      <ArrowRight size={16} aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+
                 {DEMO_DEPOSIT_ENABLED && (
                   <button
                     type="button"
                     onClick={handleDemoDeposit}
-                    disabled={loading || amount < 10_000}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold transition-all cursor-pointer active:scale-95 shrink-0"
-                    title="Nạp tiền thử nghiệm trên trình duyệt"
+                    disabled={loading || !isValidAmount}
+                    className={`min-h-[38px] w-full cursor-pointer rounded-full text-xs font-medium text-[#5B6477] transition-colors hover:bg-[#F4F6FF] hover:text-[#001743] disabled:cursor-not-allowed disabled:opacity-45 ${WALLET_FOCUS_RING}`}
                   >
-                    <Sparkles className="w-3 h-3 text-amber-600" />
-                    <span>Thử nghiệm</span>
+                    Giả lập nạp thành công (môi trường thử nghiệm)
                   </button>
                 )}
               </div>
-
-              {/* Submit CTA */}
-              <button
-                type="button"
-                onClick={handleCreateDeposit}
-                disabled={loading || amount < 10_000}
-                className="w-full py-3 px-5 rounded-full bg-[#001743] hover:bg-[#0A2558] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer active:scale-98"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Đang tạo mã VietQR…</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Tạo mã QR nạp {amount > 0 ? `${amount.toLocaleString("vi-VN")} ₫` : ""}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
             </div>
-          ) : (
-            /* ═══ BƯỚC 2: QUÉT MÃ VIETQR (COMPACT 2-COLUMN, NO SCROLL) ═══ */
-            <div className="flex flex-col gap-3">
-              {/* Countdown Bar */}
-              <div className="flex items-center justify-between bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-1.5 text-xs text-rose-900">
-                <span className="flex items-center gap-1.5 font-medium text-[11px]">
-                  <Clock className="w-3.5 h-3.5 text-rose-600 animate-pulse" />
-                  <span>Mã có hiệu lực:</span>
-                </span>
-                <span className="font-mono font-bold text-rose-700 text-xs tabular-nums">
-                  {formatCountdown(timeLeft)}
-                </span>
-              </div>
+          )}
 
-              {/* Side-by-Side: QR Code + Transfer Details */}
-              <div className="grid grid-cols-[140px_1fr] gap-3 items-center bg-slate-50/70 border border-slate-200/80 rounded-2xl p-3">
-                {/* QR Code Presentation */}
-                <div className="flex flex-col items-center justify-center bg-white p-2 rounded-xl border border-slate-200 shadow-2xs">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={depositData.qrCodeUrl}
-                    alt="VietQR"
-                    className="w-32 h-32 object-contain rounded-lg"
-                  />
-                  <span className="text-[9px] font-mono font-bold text-slate-400 mt-1">VietQR 24/7</span>
-                </div>
-
-                {/* Transfer Info */}
-                <div className="flex flex-col gap-2 min-w-0">
-                  {/* Số tiền */}
-                  <div className="bg-white px-3 py-2 rounded-xl border border-slate-200/80 flex items-center justify-between">
-                    <div>
-                      <span className="text-[10px] text-slate-400 block">Số tiền:</span>
-                      <span className="font-mono font-black text-sm text-[#001743] tabular-nums">
-                        {depositData.amount.toLocaleString("vi-VN")} ₫
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(String(depositData.amount), "amount")}
-                      className="px-2 py-1 rounded-full text-[10px] font-bold border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-all cursor-pointer"
-                    >
-                      {copiedField === "amount" ? "Đã chép" : "Sao chép"}
-                    </button>
+          {currentStep === 2 && depositData && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-[192px_1fr]">
+                {/* Left: Clean QR Card */}
+                <div className="flex flex-col items-center justify-between gap-2.5 rounded-[20px] border border-[rgba(0,23,67,0.10)] bg-[#F7F8FD] p-3.5">
+                  <div className="flex h-40 w-40 items-center justify-center rounded-2xl border border-[rgba(0,23,67,0.08)] bg-white p-2 shadow-sm">
+                    <img
+                      src={depositData.qrCodeUrl}
+                      alt="Mã VietQR nạp tiền vào ví TrustSim"
+                      className="h-full w-full rounded-lg object-contain"
+                    />
                   </div>
-
-                  {/* Nội dung bắt buộc */}
-                  <div className="bg-amber-50/90 border border-amber-200 px-3 py-2 rounded-xl flex items-center justify-between">
-                    <div className="min-w-0 pr-2">
-                      <span className="text-[10px] font-bold text-amber-900 uppercase block">
-                        Nội dung (BẮT BUỘC):
-                      </span>
-                      <span className="font-mono font-black text-xs text-amber-950 truncate block">
-                        {depositData.transferContent}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(depositData.transferContent, "content")}
-                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-all shrink-0 cursor-pointer ${
-                        copiedField === "content"
-                          ? "bg-emerald-600 text-white"
-                          : "bg-amber-600 hover:bg-amber-700 text-white"
+                  <div className="flex w-full items-center justify-between px-1 text-xs">
+                    <span className="text-[#5B6477]">Hiệu lực</span>
+                    <span
+                      className={`font-semibold tabular-nums ${
+                        timeLeft <= 120 ? "text-[#B80018]" : "text-[#001743]"
                       }`}
                     >
-                      {copiedField === "content" ? "Đã chép" : "Sao chép"}
-                    </button>
+                      {formatCountdown(timeLeft)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownloadQr}
+                    disabled={downloadingQr}
+                    className={`inline-flex min-h-[36px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[rgba(0,23,67,0.12)] bg-white px-3 text-xs font-semibold text-[#001743] transition-colors hover:border-[#4C5FD5] disabled:opacity-50 ${WALLET_FOCUS_RING}`}
+                  >
+                    <Download size={13} aria-hidden="true" />
+                    <span>
+                      {copiedField === "qr" ? "Đã tải ảnh QR" : "Tải ảnh mã QR"}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Right: Transfer Details */}
+                <div className="flex min-w-0 flex-col justify-between gap-3">
+                  {/* Style A Navy Card for Mandatory Transfer Content */}
+                  <div
+                    style={WALLET_NAVY_CARD_STYLE}
+                    className="rounded-[18px] p-4 text-white"
+                  >
+                    <div className="text-xs text-[#B9C6FF]">
+                      Nội dung chuyển khoản (giữ nguyên)
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <span className="truncate font-mono text-base font-bold tracking-wide">
+                        {depositData.transferContent}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(depositData.transferContent, "content")
+                        }
+                        className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#001743] transition-colors hover:bg-[#EEF1FB] ${WALLET_FOCUS_RING}`}
+                      >
+                        {copiedField === "content" ? (
+                          <>
+                            <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+                            <span>Đã chép</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={12} aria-hidden="true" />
+                            <span>Sao chép</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="mt-2 text-[11px] leading-relaxed text-white/75 m-0">
+                      Nhập đúng nội dung trên để hệ thống tự động cộng tiền vào ví trong vài giây.
+                    </p>
                   </div>
 
-                  {/* Listening pill */}
-                  <div className="flex items-center gap-1.5 text-[11px] text-slate-500 pt-0.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                    <span className="truncate">Đang tự động nhận diện chuyển khoản…</span>
+                  {/* Amount & Transaction Code */}
+                  <div className="divide-y divide-[rgba(0,23,67,0.08)] rounded-[18px] border border-[rgba(0,23,67,0.08)] bg-white px-4 py-1 text-xs">
+                    <div className="flex items-center justify-between gap-2 py-2.5">
+                      <div>
+                        <div className="text-[#8B95A8]">Số tiền cần chuyển</div>
+                        <div className="mt-0.5 text-base font-bold text-[#001743] tabular-nums">
+                          {formatVnd(depositData.amount)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(String(depositData.amount), "amount")
+                        }
+                        className={`shrink-0 cursor-pointer rounded-full border border-[rgba(0,23,67,0.12)] bg-[#F7F8FD] px-3 py-1.5 text-xs font-semibold text-[#001743] transition-colors hover:border-[#4C5FD5] ${WALLET_FOCUS_RING}`}
+                      >
+                        {copiedField === "amount" ? "Đã chép" : "Sao chép"}
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 py-2.5">
+                      <span className="text-[#8B95A8]">Mã giao dịch</span>
+                      <span className="font-semibold text-[#0B1630] tabular-nums">
+                        {depositData.transactionCode}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Auto-detection status bar */}
+                  <div className="flex items-center gap-2 rounded-full bg-[#F4F6FF] px-3.5 py-2 text-xs text-[#001743]">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-[#17B26A] animate-pulse motion-reduce:animate-none" />
+                    <span className="truncate">
+                      Đang tự động kiểm tra giao dịch chuyển khoản…
+                    </span>
                   </div>
                 </div>
               </div>
 
-              {/* Back CTA */}
               <button
                 type="button"
-                onClick={() => setDepositData(null)}
-                className="w-full py-2.5 px-4 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-98"
+                onClick={() => {
+                  setDepositData(null);
+                  setError("");
+                }}
+                className={`inline-flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[rgba(0,23,67,0.12)] bg-white px-4 text-xs font-semibold text-[#001743] transition-colors hover:bg-[#F7F8FD] ${WALLET_FOCUS_RING}`}
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <ArrowLeft size={14} aria-hidden="true" />
                 <span>Chọn lại số tiền</span>
               </button>
+            </div>
+          )}
+
+          {currentStep === 3 && (
+            <div className="space-y-5">
+              <div className="space-y-2 pt-1 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#E8F8EF] text-[#116B3C]">
+                  <Check size={24} strokeWidth={2.4} aria-hidden="true" />
+                </div>
+                <div className="text-xs font-semibold text-[#116B3C]">
+                  Giao dịch thành công
+                </div>
+                <div className="text-3xl font-bold tracking-[-0.03em] text-[#001743] tabular-nums">
+                  +{formatVnd(depositData?.amount ?? amount)}
+                </div>
+                <p className="text-xs text-[#5B6477] m-0">
+                  {numberToVietnameseWords(depositData?.amount ?? amount)}
+                </p>
+              </div>
+
+              {/* Electronic Receipt */}
+              <div className="space-y-2.5 rounded-[20px] border border-[rgba(0,23,67,0.09)] bg-[#F7F8FD] p-4 text-xs">
+                <div className="flex justify-between gap-3">
+                  <span className="text-[#5B6477]">Mã giao dịch</span>
+                  <span className="font-semibold text-[#0B1630] tabular-nums">
+                    {depositData?.transactionCode || "DEP-SUCCESS"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-[#5B6477]">Kênh thanh toán</span>
+                  <span className="font-semibold text-[#0B1630]">
+                    {isDemoDeposit
+                      ? "Nạp tiền thử nghiệm"
+                      : "Chuyển khoản nhanh VietQR 24/7"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-[#5B6477]">Phí giao dịch</span>
+                  <span className="font-semibold text-[#116B3C]">
+                    0 ₫ (Miễn phí)
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-[#5B6477]">Thời gian ghi có</span>
+                  <span className="font-semibold text-[#0B1630] tabular-nums">
+                    {completedAt || formatDateTimeVi(new Date())}
+                  </span>
+                </div>
+                {walletBalance !== null && (
+                  <div className="flex justify-between gap-3 border-t border-dashed border-[rgba(0,23,67,0.12)] pt-2.5">
+                    <span className="font-medium text-[#5B6477]">
+                      Số dư ví sau giao dịch
+                    </span>
+                    <span className="font-bold text-[#001743] tabular-nums">
+                      {formatVnd(walletBalance + (depositData?.amount ?? amount))}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                <p className="text-center text-xs text-[#8B95A8] m-0">
+                  Cửa sổ tự động đóng sau{" "}
+                  <strong className="text-[#0B1630] tabular-nums">
+                    {autoCloseCountdown} giây
+                  </strong>
+                  …
+                </p>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  style={WALLET_PRIMARY_BTN_STYLE}
+                  className={`min-h-[46px] w-full cursor-pointer rounded-full text-sm font-semibold text-white transition-transform hover:-translate-y-px ${WALLET_FOCUS_RING}`}
+                >
+                  Hoàn tất &amp; đóng
+                </button>
+              </div>
             </div>
           )}
         </div>
       </div>
     </div>
   );
-};
+}
 
 export default DepositModal;

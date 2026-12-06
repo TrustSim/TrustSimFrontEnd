@@ -426,7 +426,7 @@ export default function ContractsTab({ addToast }: ContractsTabProps) {
                   <div className="grid grid-cols-4 gap-2 text-center">
                     {[
                       { step: 1, label: "1. Ký quỹ" },
-                      { step: 2, label: "2. Ký OTP" },
+                      { step: 2, label: "2. Ký trên app" },
                       { step: 3, label: "3. Bằng chứng" },
                       { step: 4, label: "4. Xác nhận & giải ngân" },
                     ].map((s) => {

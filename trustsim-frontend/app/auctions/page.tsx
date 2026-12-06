@@ -1,9 +1,10 @@
 "use client";
 
+import SigningSetupNotice from "@/components/signing/SigningSetupNotice";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import SimAuctionCard, { SimAuctionCardData } from "@/components/ui/SimAuctionCard";
 import AuctionAlertManager from "@/components/auction/AuctionAlertManager";
-import { AuctionGuideModal } from "@/components/auction/AuctionGuide";
+import { AuctionRulesModal } from "@/components/auction/AuctionRulesModal";
 import { auctionService, AuctionDto } from "@/services/auctionService";
 import { auctionHubService } from "@/services/auctionHubService";
 import { getCarriers } from "@/services/carrierService";
@@ -20,7 +21,7 @@ import {
   RotateCcw,
   ChevronDown,
   Check,
-  HelpCircle,
+  BookOpen,
   Layers,
 } from "lucide-react";
 
@@ -552,6 +553,7 @@ export default function AuctionsPage() {
 
   return (
     <div className="auctions-listing flex-1 bg-[#F7F8FD] text-[#0B1630] font-sans pt-20 pb-14">
+            <div className="mx-auto max-w-[1180px] px-3 sm:px-6"><SigningSetupNotice /></div>
       {/* ═══ 1. COMPACT INTRO STRIP ═══════════════════════════ */}
       <section className="px-3 sm:px-6 pt-2 pb-3">
         <div className="mx-auto max-w-[1180px] rounded-2xl border border-[rgba(0,23,67,0.08)] bg-white px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -566,10 +568,10 @@ export default function AuctionsPage() {
           <button
             type="button"
             onClick={() => setGuideOpen(true)}
-            className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[rgba(0,23,67,0.12)] bg-white px-4 text-sm font-semibold text-[#001743] transition-colors hover:border-[#4C5FD5] hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5]/25"
+            className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-[rgba(0,23,67,0.12)] bg-[#F4F6FF] px-5 text-sm font-semibold text-[#001743] transition-colors hover:border-[#4C5FD5] hover:bg-white focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[rgba(76,95,213,0.35)] focus-visible:outline-offset-2"
           >
-            <HelpCircle size={16} className="text-[#4C5FD5]" aria-hidden="true" />
-            <span>Hướng dẫn tham gia sàn</span>
+            <BookOpen size={16} className="text-[#4C5FD5]" aria-hidden="true" />
+            <span>Luật &amp; hướng dẫn tham gia</span>
           </button>
         </div>
       </section>
@@ -991,7 +993,7 @@ export default function AuctionsPage() {
 
       {/* ═══ 4. MAIN AUCTION GRID ═════════════════════════════ */}
       <section aria-label="Danh sách phiên đấu giá" className="mx-auto max-w-[1180px] w-full px-3 sm:px-6 pt-3 pb-4">
-        <AuctionGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} initialType="participate" />
+        <AuctionRulesModal open={guideOpen} onClose={() => setGuideOpen(false)} />
 
         {error && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50/90 p-4">

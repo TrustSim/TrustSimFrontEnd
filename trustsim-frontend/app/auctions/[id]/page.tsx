@@ -1,6 +1,7 @@
 /* AuctionDetailPage · Visual hierarchy aligned with SimAuctionCard (SIM → status → price/time → action → history → rules) */
 "use client";
 
+import SigningSetupNotice from "@/components/signing/SigningSetupNotice";
 import React, { useState, useEffect, useRef, use, useMemo } from "react";
 import Link from "next/link";
 import AuctionAlertManager from '@/components/auction/AuctionAlertManager';
@@ -1166,6 +1167,7 @@ export default function AuctionDetailPage({
             <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
               {/* ── BLOCK 1: SIM + STATUS + PRICE / TIME ── */}
               <section className="order-1 lg:col-start-1 lg:row-start-1 space-y-5">
+          <SigningSetupNotice />
                 <AuctionAlertManager label="Theo dõi SIM tương tự" initial={{ name: `SIM tương tự ${auction.simPhoneNumber}`,
                   carrierId: auction.carrierId, categoryId: auction.categoryIds?.[0], auctionType: isDutch ? 1 : 0,
                   minPrice: Math.floor(auction.startingPrice / 2), maxPrice: Math.ceil(auction.startingPrice * 2) }} />

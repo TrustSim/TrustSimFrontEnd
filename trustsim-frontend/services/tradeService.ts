@@ -5,7 +5,6 @@ import type {
   TradeFilter,
   ContractPreviewDto,
   LiquidationPreviewDto,
-  SignContractResultDto,
   SimTransferDetailsDto,
   PendingTransferReviewDto,
   ReviewSimTransferProofRequest,
@@ -13,19 +12,6 @@ import type {
 } from "@/types/trade";
 import type { PagedResult } from "@/types/common";
 import { withQuery } from "./queryParams";
-
-export interface SmartCaStatus {
-  isEkycVerified: boolean;
-  hasSmartCaCertificate: boolean;
-  activeCertificate: { serialNumber: string; serviceName: string; certStatus: string } | null;
-}
-
-export interface SmartCaSignRequest {
-  tranCode: string;
-  deepLinkUrl: string;
-  expiredInSeconds: number;
-  isCompletedImmediately: boolean;
-}
 
 const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -48,32 +34,6 @@ function getTradeFilterQuery(filter: TradeFilter) {
 }
 
 export const tradeService = {
-  async getSmartCaStatus(): Promise<SmartCaStatus> {
-    const res = await apiFetch<SmartCaStatus>("/Users/me/smartca-status");
-    if (res.data) return res.data;
-    throw new Error(res.message || "Không thể kiểm tra chứng thư SmartCA");
-  },
-
-  async initiateSmartCaSign(tradeId: string): Promise<SmartCaSignRequest> {
-    const res = await apiFetch<SmartCaSignRequest>(`/Contracts/${tradeId}/smartca/sign`, {
-      method: "POST", body: JSON.stringify({}),
-    });
-    if (res.data) return res.data;
-    throw new Error(res.message || "Không thể gửi yêu cầu ký SmartCA");
-  },
-
-  async getPendingSmartCaSign(tradeId: string): Promise<SmartCaSignRequest | null> {
-    const res = await apiFetch<SmartCaSignRequest | null>(`/Contracts/${tradeId}/smartca/pending`);
-    return res.data ?? null;
-  },
-
-  async checkSmartCaSign(tradeId: string, tranCode: string): Promise<SignContractResultDto> {
-    const res = await apiFetch<SignContractResultDto>(
-      `/Contracts/${tradeId}/smartca/sign/${encodeURIComponent(tranCode)}/check`, { method: "POST" }
-    );
-    if (res.data) return res.data;
-    throw new Error(res.message || "SmartCA chưa xác nhận chữ ký");
-  },
   /** Lấy danh sách giao dịch chuyển nhượng / ký quỹ của tôi */
   async getMyTrades(filter: TradeFilter = {}): Promise<PagedResult<TradeTransactionDto>> {
     const res = await apiFetch<PagedResult<TradeTransactionDto>>(
@@ -140,23 +100,6 @@ export const tradeService = {
     const res = await apiFetch<ContractPreviewDto>(`/Contracts/${tradeId}/preview`);
     if (res.data) return res.data;
     throw new Error(res.message || "Không thể tải bản xem trước hợp đồng");
-  },
-
-  /** Gửi OTP ký hợp đồng điện tử qua Email */
-  async sendSigningOtp(tradeId: string): Promise<{ success: boolean; message: string }> {
-    const res = await apiFetch<any>(`/Contracts/${tradeId}/send-otp`, { method: "POST" });
-    if (res.success) return { success: true, message: res.message || "Mã OTP đã được gửi về email của bạn" };
-    throw new Error(res.message || "Không thể gửi mã OTP");
-  },
-
-  /** Ký hợp đồng bằng mã OTP Email */
-  async signContract(tradeId: string, otpCode: string): Promise<SignContractResultDto> {
-    const res = await apiFetch<SignContractResultDto>(`/Contracts/${tradeId}/sign`, {
-      method: "POST",
-      body: JSON.stringify({ otpCode }),
-    });
-    if (res.data) return res.data;
-    throw new Error(res.message || "Ký hợp đồng thất bại");
   },
 
   /** Lấy chi tiết tiến trình sang tên SIM */

@@ -26,16 +26,6 @@ interface AppShellProps {
  */
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const pathname = usePathname();
-  useEffect(() => {
-    if (pathname !== "/login" && pathname !== "/register") return;
-    const onFocus = (event: FocusEvent) => {
-      const target = event.target;
-      if (!(target instanceof HTMLInputElement) || !target.closest(".auth-page")) return;
-      window.setTimeout(() => target.scrollIntoView({ block: "center", behavior: "smooth" }), 180);
-    };
-    document.addEventListener("focusin", onFocus);
-    return () => document.removeEventListener("focusin", onFocus);
-  }, [pathname]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   useEffect(() => {

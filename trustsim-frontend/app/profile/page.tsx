@@ -1,9 +1,9 @@
 "use client";
 
+import SigningSetupNotice from "@/components/signing/SigningSetupNotice";
 import React, { Suspense, useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import Navbar from "@/components/layout/Navbar";
 import { authService } from "@/services/authService";
 import { walletService } from "@/services/walletService";
 import { ekycService, IdentityVerificationDto } from "@/services/ekycService";
@@ -203,8 +203,6 @@ function ProfilePageInner() {
 
   return (
     <div className="min-h-screen bg-[#F7F8FD] text-[#0B1630] font-sans flex flex-col pt-16">
-      <Navbar />
-
       {/* Modals */}
       <DepositModal
         isOpen={depositModalOpen}
@@ -437,6 +435,7 @@ function ProfilePageInner() {
 
           {/* Active Tab Main Content (Component Scroll Container - No Page Scroll Needed) */}
           <main className="min-w-0">
+            <SigningSetupNotice />
             {/* Tab Body Render with Component Scroll */}
             <div className="rounded-[28px] border border-[rgba(0,23,67,0.08)] bg-white p-4 sm:p-5 shadow-xs max-h-[calc(100vh-175px)] overflow-y-auto overscroll-contain custom-profile-scroll">
               {activeTab === "overview" && (
