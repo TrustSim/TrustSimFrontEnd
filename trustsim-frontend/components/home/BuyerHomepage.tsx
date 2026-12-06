@@ -71,8 +71,10 @@ const formatEndTime = (value: string) => {
   }).format(date);
 };
 
-const isPublicAuction = (auction: AuctionDto) =>
-  auction.auctionStatus !== "DRAFT" && String(auction.auctionStatus) !== "0";
+const isPublicAuction = (auction: AuctionDto) => {
+  const s = String(auction.auctionStatus).toUpperCase();
+  return s !== "DRAFT" && s !== "0" && s !== "END" && s !== "3" && s !== "CANCELLED" && s !== "4";
+};
 
 const getStatusLabel = (status: string) => {
   if (status === "ACTIVE" || String(status) === "2") return "Đang diễn ra";

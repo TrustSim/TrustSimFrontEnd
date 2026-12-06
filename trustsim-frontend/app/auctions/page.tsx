@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 
 /* ─── Types ──────────────────────────────────────────────── */
-type StatusTab = "all" | "live" | "upcoming" | "ended";
+type StatusTab = "live" | "upcoming";
 type TypeFilter = "all" | "english" | "dutch";
 type DropdownKey = "carrier" | "price" | "category" | "type" | "sort" | null;
 
@@ -276,7 +276,7 @@ export default function AuctionsPage() {
   const [error, setError] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const [counts, setCounts] = useState({ all: 0, live: 0, upcoming: 0, ended: 0 });
+  const [counts, setCounts] = useState({ live: 0, upcoming: 0 });
   const [nowMs, setNowMs] = useState<number | undefined>(undefined);
 
   // Refs for SignalR callback to avoid stale cross-tab / cross-filter insertions
@@ -371,18 +371,16 @@ export default function AuctionsPage() {
             newAuction.endAt,
             Date.now()
           );
+          if (mappedStatus === "ended") return;
           const mappedType = mapAuctionType(newAuction.auctionType);
 
           setCounts((prev) => ({
-            ...prev,
-            all: prev.all + 1,
             upcoming: mappedStatus === "upcoming" ? prev.upcoming + 1 : prev.upcoming,
             live: mappedStatus === "live" ? prev.live + 1 : prev.live,
-            ended: mappedStatus === "ended" ? prev.ended + 1 : prev.ended,
           }));
 
           const current = filterStateRef.current;
-          const matchesStatus = current.statusTab === "all" || current.statusTab === mappedStatus;
+          const matchesStatus = current.statusTab === mappedStatus;
           const matchesType = current.typeFilter === "all" || current.typeFilter === mappedType;
           const matchesKeyword =
             !current.debouncedKeyword.trim() ||
@@ -416,20 +414,16 @@ export default function AuctionsPage() {
   /* ─── Fetch Tab Counts ───────────────────────────────────── */
   const fetchCounts = useCallback(async () => {
     try {
-      const [liveRes, upRes, endRes] = await Promise.allSettled([
+      const [liveRes, upRes] = await Promise.allSettled([
         auctionService.getAuctions({ status: "ACTIVE", pageSize: 1, pageIndex: 1 }),
         auctionService.getAuctions({ status: "SCHEDULE", pageSize: 1, pageIndex: 1 }),
-        auctionService.getAuctions({ status: "END", pageSize: 1, pageIndex: 1 }),
       ]);
       const live = liveRes.status === "fulfilled" ? liveRes.value.totalCount : 0;
       const upcoming = upRes.status === "fulfilled" ? upRes.value.totalCount : 0;
-      const ended = endRes.status === "fulfilled" ? endRes.value.totalCount : 0;
 
       setCounts({
-        all: live + upcoming + ended,
         live,
         upcoming,
-        ended,
       });
     } catch {
       /* ignore */
@@ -445,10 +439,7 @@ export default function AuctionsPage() {
     setLoading(true);
     setError(null);
     try {
-      let statusParam: string | undefined = undefined;
-      if (statusTab === "live") statusParam = "ACTIVE";
-      else if (statusTab === "upcoming") statusParam = "SCHEDULE";
-      else if (statusTab === "ended") statusParam = "END";
+      const statusParam = statusTab === "live" ? "ACTIVE" : "SCHEDULE";
 
       let typeParam: string | undefined = undefined;
       if (typeFilter === "english") typeParam = "ENGLISH";
@@ -479,9 +470,10 @@ export default function AuctionsPage() {
         pageSize,
       });
 
-      const publicItems = (res.items || []).filter(
-        (a) => a.auctionStatus !== "DRAFT" && String(a.auctionStatus) !== "0"
-      );
+      const publicItems = (res.items || []).filter((a) => {
+        const s = String(a.auctionStatus).toUpperCase();
+        return s !== "DRAFT" && s !== "0" && s !== "END" && s !== "3" && s !== "CANCELLED" && s !== "4";
+      });
 
       setAuctions(publicItems);
       setTotalCount(res.totalCount ?? publicItems.length);
@@ -619,8 +611,6 @@ export default function AuctionsPage() {
               {[
                 { key: "live" as StatusTab, label: "Đang diễn ra", count: counts.live, dot: true },
                 { key: "upcoming" as StatusTab, label: "Sắp bắt đầu", count: counts.upcoming },
-                { key: "ended" as StatusTab, label: "Đã kết thúc", count: counts.ended },
-                { key: "all" as StatusTab, label: "Tất cả", count: counts.all },
               ].map((tab) => {
                 const isActive = statusTab === tab.key;
                 return (
