@@ -1,9 +1,28 @@
-import React, { useState, useEffect } from "react";
+"use client";
+
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { tradeService } from "@/services/tradeService";
-import { TradeTransactionDto } from "@/types/trade";
+import { formatPhoneNumber } from "@/services/simService";
+import {
+  TradeTransactionDto,
+  TradeTransactionStatus,
+  EscrowStatus,
+} from "@/types/trade";
 import { ToastMessage } from "@/components/ui/Toast";
-import { ProfileIcons as Icons } from "./ProfileIcons";
+import {
+  FileText,
+  Search,
+  RefreshCw,
+  ExternalLink,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  ChevronRight,
+  ArrowRight,
+  Copy,
+  Lock,
+} from "lucide-react";
 
 interface ContractsTabProps {
   addToast: (t: Omit<ToastMessage, "id">) => void;
@@ -12,136 +31,510 @@ interface ContractsTabProps {
 export default function ContractsTab({ addToast }: ContractsTabProps) {
   const [trades, setTrades] = useState<TradeTransactionDto[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [pageIndex, setPageIndex] = useState<number>(1);
+  const [totalPages, setTotalPages] = useState<number>(1);
+  const [totalCount, setTotalCount] = useState<number>(0);
+
+  // Filters & Search
+  const [searchKeyword, setSearchKeyword] = useState<string>("");
+  const [debouncedKeyword, setDebouncedKeyword] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
 
   useEffect(() => {
-    tradeService
-      .getMyTrades()
-      .then((res) => setTrades(res.items || []))
-      .catch(() => { })
-      .finally(() => setLoading(false));
-  }, []);
+    const timer = window.setTimeout(() => {
+      setDebouncedKeyword(searchKeyword.trim());
+      setPageIndex(1);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [searchKeyword]);
 
-  const getEscrowBadge = (status: string) => {
+  const fetchTrades = useCallback(async () => {
+    setLoading(true);
+    try {
+      const statusParam =
+        statusFilter !== "ALL"
+          ? (statusFilter as TradeTransactionStatus)
+          : undefined;
+
+      const res = await tradeService.getMyTrades({
+        status: statusParam,
+        keyword: debouncedKeyword || undefined,
+        pageIndex,
+        pageSize: 15,
+      });
+
+      setTrades(res.items || []);
+      setTotalPages(res.totalPages || 1);
+      setTotalCount(res.totalCount || 0);
+    } catch (err: any) {
+      addToast({
+        type: "error",
+        title: "Tải hợp đồng thất bại",
+        message: err.message || "Vui lòng thử lại sau.",
+      });
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [statusFilter, debouncedKeyword, pageIndex, addToast]);
+
+  useEffect(() => {
+    fetchTrades();
+  }, [fetchTrades]);
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    await fetchTrades();
+    addToast({
+      type: "success",
+      title: "Đã làm mới",
+      message: "Dữ liệu hợp đồng chuyển nhượng đã được cập nhật.",
+    });
+  };
+
+  // Copy to clipboard helper
+  const handleCopy = (text: string, label: string) => {
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    addToast({
+      type: "success",
+      title: "Đã sao chép",
+      message: `Đã sao chép ${label} vào bộ nhớ tạm.`,
+    });
+  };
+
+  const filteredTrades = trades;
+
+  // Escrow status badge mapping
+  const getEscrowBadge = (status: EscrowStatus) => {
     switch (status) {
       case "HELD":
-        return { text: "Đã giữ tiền ký quỹ", bg: "#EFF6FF", color: "#2563EB", border: "#BFDBFE" };
+        return {
+          text: "Đã giữ tiền ký quỹ",
+          bg: "#EFF6FF",
+          color: "#2563EB",
+          border: "#BFDBFE",
+        };
+      case "RELEASED":
       case "RELEASED_TO_SELLER":
-        return { text: "Đã giải ngân cho người bán", bg: "#F0FDF4", color: "#16A34A", border: "#BBF7D0" };
+        return {
+          text: "Đã giải ngân người bán",
+          bg: "#F0FDF4",
+          color: "#16A34A",
+          border: "#BBF7D0",
+        };
+      case "REFUNDED":
       case "REFUNDED_TO_BUYER":
-        return { text: "Đã hoàn tiền cho người mua", bg: "#FEF2F2", color: "#DC2626", border: "#FECACA" };
+        return {
+          text: "Đã hoàn trả người mua",
+          bg: "#FEF2F2",
+          color: "#DC2626",
+          border: "#FECACA",
+        };
+      case "FROZEN":
+        return {
+          text: "Đang đóng băng tranh chấp",
+          bg: "#FEF2F2",
+          color: "#991B1B",
+          border: "#FCA5A5",
+        };
+      case "CANCELLED":
+        return {
+          text: "Đã hủy ký quỹ",
+          bg: "#F3F4F6",
+          color: "#6B7280",
+          border: "#E5E7EB",
+        };
       case "PENDING_FUNDING":
       default:
-        return { text: "Chờ nộp tiền ký quỹ", bg: "#FEF9C3", color: "#854D0E", border: "#FEF08A" };
+        return {
+          text: "Chờ nộp tiền ký quỹ",
+          bg: "#FEF9C3",
+          color: "#854D0E",
+          border: "#FEF08A",
+        };
+    }
+  };
+
+  // Transaction Status badge mapping
+  const getTradeStatusBadge = (status: TradeTransactionStatus) => {
+    switch (status) {
+      case "PendingEscrow":
+        return {
+          text: "Chờ nộp ký quỹ",
+          bg: "#FEF9C3",
+          color: "#854D0E",
+          border: "#FEF08A",
+          step: 1,
+        };
+      case "PendingSignature":
+        return {
+          text: "Chờ ký hợp đồng số",
+          bg: "#EFF6FF",
+          color: "#2563EB",
+          border: "#BFDBFE",
+          step: 2,
+        };
+      case "PendingTransfer":
+        return {
+          text: "Đang sang tên nhà mạng",
+          bg: "#FAF5FF",
+          color: "#9333EA",
+          border: "#E9D5FF",
+          step: 3,
+        };
+      case "Completed":
+        return {
+          text: "Giao dịch hoàn tất",
+          bg: "#F0FDF4",
+          color: "#16A34A",
+          border: "#BBF7D0",
+          step: 4,
+        };
+      case "Disputed":
+        return {
+          text: "Đang khiếu nại tranh chấp",
+          bg: "#FEF2F2",
+          color: "#DC2626",
+          border: "#FECACA",
+          step: 0,
+        };
+      default:
+        if (typeof status === "string" && status.includes("Cancelled")) {
+          return {
+            text: "Đã hủy giao dịch",
+            bg: "#F3F4F6",
+            color: "#6B7280",
+            border: "#E5E7EB",
+            step: 0,
+          };
+        }
+        return {
+          text: status || "Đang xử lý",
+          bg: "#F8FAFC",
+          color: "#475569",
+          border: "#E2E8F0",
+          step: 1,
+        };
     }
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#001743]/10 pb-5">
         <div>
-          <h2 style={{ fontSize: 18, fontWeight: 800, color: "#001743", margin: 0 }}>
-            Hợp đồng chuyển nhượng & Ký quỹ bảo đảm
-          </h2>
-          <p style={{ fontSize: 12, color: "#6B7280", margin: 0, marginTop: 2 }}>
-            Hệ thống tài khoản ký quỹ trung gian bảo đảm an toàn 100% cho cả bên mua và bên bán
-          </p>
+          <h2 className="text-2xl font-semibold tracking-[-0.04em] text-[#001743]">Giao dịch SIM của bạn</h2>
+          <p className="mt-1 text-sm text-[#5b6477]">Theo dõi ký quỹ, hợp đồng và bàn giao trong một tiến trình.</p>
+          <p className="mt-2 text-xs text-[#98a1b3]">{totalCount} hồ sơ</p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleManualRefresh}
+          disabled={refreshing}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#001743]/10 bg-white/70 px-3 py-2 text-xs font-semibold text-[#001743] transition-colors hover:bg-white disabled:opacity-60"
+        >
+          <RefreshCw
+            size={11}
+            className={`text-slate-600 ${refreshing ? "animate-spin text-[#001743]" : ""}`}
+          />
+          <span>{refreshing ? "Đang đồng bộ..." : "Đồng bộ hợp đồng"}</span>
+        </button>
+      </div>
+
+      {/* ── Search & Filter Toolbar (Compact) ── */}
+      <div className="flex flex-col items-stretch justify-between gap-2.5 border-b border-[#001743]/10 pb-5 sm:flex-row sm:items-center">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search
+            size={13}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+          />
+          <input
+            type="text"
+            value={searchKeyword}
+            onChange={(e) => setSearchKeyword(e.target.value)}
+            placeholder="Tìm theo mã HĐ, số SIM, tên đối tác..."
+            className="w-full rounded-lg border border-[#001743]/10 bg-white px-3 py-2.5 pl-8 text-sm text-[#001743] outline-none transition-colors placeholder:text-[#98a1b3] focus:border-[#4c5fd5]"
+          />
+        </div>
+
+        <div className="flex items-center gap-2">
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPageIndex(1);
+            }}
+            className="cursor-pointer rounded-lg border border-[#001743]/10 bg-white px-3 py-2.5 text-xs font-semibold text-[#001743] outline-none focus:border-[#4c5fd5]"
+          >
+            <option value="ALL">Tất cả trạng thái</option>
+            <option value="PendingEscrow">Chờ nộp ký quỹ</option>
+            <option value="PendingSignature">Chờ ký hợp đồng số</option>
+            <option value="PendingTransfer">Đang sang tên nhà mạng</option>
+            <option value="Completed">Hoàn tất giao dịch</option>
+            <option value="Disputed">Đang tranh chấp</option>
+          </select>
         </div>
       </div>
 
+      {/* ── Contracts List ── */}
       {loading ? (
-        <div style={{ background: "#FFFFFF", border: "1px solid #E5E7EB", borderRadius: 8, padding: 36, textAlign: "center", color: "#6B7280" }}>
-          Đang tải dữ liệu hợp đồng ký quỹ...
-        </div>
-      ) : trades.length === 0 ? (
-        <div style={{ background: "#FFFFFF", border: "1px solid #E5E7EB", borderRadius: 8, padding: 36, textAlign: "center", color: "#6B7280" }}>
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: 12, color: "#9CA3AF" }}>
-            <Icons.FileText size={36} />
+        <div className="bg-slate-50/50 border border-slate-200/80 rounded-2xl p-8 text-center">
+          <RefreshCw
+            size={20}
+            className="animate-spin text-[#001743] mx-auto mb-2"
+          />
+          <div className="text-xs font-bold text-slate-600">
+            Đang tải dữ liệu hợp đồng ký quỹ từ máy chủ...
           </div>
-          <h4 style={{ fontSize: 15, fontWeight: 700, color: "#001743", margin: "0 0 4px" }}>
-            Chưa có giao dịch ký quỹ nào
+        </div>
+      ) : filteredTrades.length === 0 ? (
+        <div className="bg-white border border-slate-100/90 rounded-[28px] p-12 text-center shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+          <div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 mx-auto mb-3">
+            <FileText size={24} />
+          </div>
+          <h4 className="text-base font-extrabold text-[#001743] m-0 mb-1">
+            Không tìm thấy hợp đồng chuyển nhượng nào
           </h4>
-          <p style={{ fontSize: 12.5, color: "#9CA3AF", margin: "0 0 16px" }}>
-            Khi bạn trúng đấu giá hoặc hoàn tất chuyển nhượng SIM, hợp đồng và tiến trình ký quỹ sẽ hiển thị tại đây.
+          <p className="text-xs text-slate-500 max-w-md mx-auto m-0 mb-4 leading-relaxed">
+            {searchKeyword
+              ? "Không có hợp đồng nào phù hợp với từ khóa tìm kiếm của bạn. Hãy thử từ khóa khác."
+              : "Khi bạn trúng đấu giá SIM hoặc thực hiện mua bán trên sàn, hợp đồng chuyển giao và tiến trình ký quỹ bảo đảm sẽ hiển thị tại đây."}
           </p>
-          <Link href="/auctions" className="btn-red" style={{ padding: "8px 16px", fontSize: 13, borderRadius: 6, display: "inline-block" }}>
-            Khám phá phòng đấu giá →
+          <Link
+            href="/auctions"
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#001743] hover:bg-[#002875] text-white text-xs font-bold transition-all shadow-md shadow-navy-950/15 cursor-pointer active:scale-95"
+          >
+            <span>Khám phá phòng đấu giá SIM</span>
+            <ArrowRight size={13} />
           </Link>
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {trades.map((trade) => {
+        <div className="overflow-hidden rounded-xl border border-[#001743]/10 bg-white/80 divide-y divide-[#001743]/10">
+          {filteredTrades.map((trade) => {
             const escrowBadge = getEscrowBadge(trade.escrowStatus);
+            const tradeBadge = getTradeStatusBadge(trade.status);
+            const formattedDate = new Date(trade.createdDate).toLocaleDateString(
+              "vi-VN",
+              {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric",
+              }
+            );
+
+            // 4-step progress states
+            const currentStep = tradeBadge.step;
+
             return (
               <div
                 key={trade.id}
-                style={{
-                  background: "#FFFFFF",
-                  border: "1px solid #E5E7EB",
-                  borderRadius: 8,
-                  padding: 20,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  flexWrap: "wrap",
-                  gap: 16,
-                }}
+                className="flex flex-col gap-4 p-5 transition-colors hover:bg-[#f7f8fd] sm:p-6"
               >
-                <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-                  <div
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 8,
-                      background: "#EFF6FF",
-                      color: "#2563EB",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Icons.FileText size={20} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 15, fontWeight: 800, color: "#001743" }}>
-                      Hợp đồng chuyển nhượng #{trade.tradeTransactionCode}
+                {/* Header: Code, Badges & Date */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#f1f3ff] text-[#001743]">
+                      <FileText size={15} />
                     </div>
-                    <div style={{ fontSize: 12.5, color: "#4B5563", marginTop: 2 }}>
-                      SIM: <strong style={{ color: "#001743", fontVariantNumeric: "tabular-nums" }}>{trade.simPhoneNumber}</strong>
-                      &nbsp;·&nbsp;
-                      Tiền ký quỹ: <strong style={{ color: "#E4011E" }}>{trade.escrowAmount.toLocaleString("vi-VN")} ₫</strong>
+                    <span className="text-xs font-black text-[#001743] font-mono">
+                      #{trade.tradeTransactionCode}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopy(trade.tradeTransactionCode, "Mã hợp đồng")
+                      }
+                      className="p-1 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                      title="Sao chép mã hợp đồng"
+                    >
+                      <Copy size={12} />
+                    </button>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-[11px] text-slate-400">
+                      Tạo ngày {formattedDate}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      style={{
+                        backgroundColor: escrowBadge.bg,
+                        color: escrowBadge.color,
+                        borderColor: escrowBadge.border,
+                      }}
+                      className="text-[10.5px] font-bold px-3 py-0.5 rounded-full border inline-flex items-center gap-1"
+                    >
+                      <Lock size={10} />
+                      {escrowBadge.text}
+                    </span>
+
+                    <span
+                      style={{
+                        backgroundColor: tradeBadge.bg,
+                        color: tradeBadge.color,
+                        borderColor: tradeBadge.border,
+                      }}
+                      className="text-[10.5px] font-bold px-3 py-0.5 rounded-full border"
+                    >
+                      {tradeBadge.text}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Main Content Info */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+                  {/* Col 1: Phone number */}
+                  <div>
+                    <div className="text-xs text-[#5b6477]">
+                      Số SIM chuyển nhượng
+                    </div>
+                    <div className="mt-0.5 font-mono text-xl font-bold tabular-nums text-[#001743]">
+                      {formatPhoneNumber(trade.simPhoneNumber)}
+                    </div>
+                  </div>
+
+                  {/* Col 2: Escrow Amount */}
+                  <div>
+                    <div className="text-xs text-[#5b6477]">
+                      Tiền ký quỹ bảo chứng
+                    </div>
+                    <div className="text-xl font-black text-[#001743] font-mono tabular-nums mt-0.5">
+                      {trade.escrowAmount.toLocaleString("vi-VN")}{" "}
+                      <span className="text-xs font-bold text-slate-400">₫</span>
+                    </div>
+                  </div>
+
+                  {/* Col 3: Counterparty */}
+                  <div>
+                    <div className="text-xs text-[#5b6477]">
+                      Đối tác giao dịch
+                    </div>
+                    <div className="text-xs font-bold text-slate-700 truncate mt-0.5">
+                      {trade.sellerName
+                        ? `Bên bán: ${trade.sellerName}`
+                        : trade.buyerName
+                        ? `Bên mua: ${trade.buyerName}`
+                        : "Sàn giao dịch TrustSim"}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  <span
-                    style={{
-                      background: escrowBadge.bg,
-                      color: escrowBadge.color,
-                      border: `1px solid ${escrowBadge.border}`,
-                      fontSize: 11.5,
-                      fontWeight: 700,
-                      padding: "4px 10px",
-                      borderRadius: 4,
-                    }}
-                  >
-                    {escrowBadge.text}
-                  </span>
+                {/* Visual 4-Step Progress Bar */}
+                <div className="border-t border-[#001743]/10 pt-4">
+                  <div className="grid grid-cols-4 gap-2 text-center">
+                    {[
+                      { step: 1, label: "1. Ký quỹ" },
+                      { step: 2, label: "2. Ký trên app" },
+                      { step: 3, label: "3. Bằng chứng" },
+                      { step: 4, label: "4. Xác nhận & giải ngân" },
+                    ].map((s) => {
+                      const isDone = currentStep > s.step;
+                      const isCurrent = currentStep === s.step;
 
-                  <button
-                    type="button"
-                    onClick={() => addToast({ type: "info", title: "Chi tiết ký quỹ", message: `Hợp đồng #${trade.tradeTransactionCode} đang được giám sát bởi hệ thống ký quỹ tự động.` })}
-                    className="btn-outline"
-                    style={{ padding: "6px 14px", fontSize: 12 }}
-                  >
-                    Xem tiến trình →
-                  </button>
+                      return (
+                        <div key={s.step} className="flex flex-col items-center">
+                          <div className="w-full flex items-center mb-1.5">
+                            <div
+                              className={`h-1.5 flex-1 rounded-full ${
+                                isDone
+                                  ? "bg-emerald-500"
+                                  : isCurrent
+                                  ? "bg-[#001743]"
+                                  : "bg-slate-200"
+                              }`}
+                            />
+                          </div>
+                          <span
+                            className={`text-[10.5px] font-bold truncate max-w-full ${
+                              isDone
+                                ? "text-emerald-700"
+                                : isCurrent
+                                ? "text-[#001743]"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            {s.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Footer Action Bar */}
+                <div className="flex items-center justify-between pt-1 flex-wrap gap-2">
+                  <div className="text-[11px] text-slate-500">
+                    {trade.escrowDeadline && (
+                      <span>
+                        Hạn chót xử lý:{" "}
+                        <strong className="text-slate-700 font-mono">
+                          {new Date(trade.escrowDeadline).toLocaleDateString(
+                            "vi-VN"
+                          )}
+                        </strong>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {trade.documentUrl && (
+                      <a
+                        href={trade.documentUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 shadow-2xs transition-colors"
+                      >
+                        <ExternalLink size={12} />
+                        <span>Bản số hóa PDF</span>
+                      </a>
+                    )}
+
+                    <Link
+                      href={`/trades/${trade.id}`}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#001743] hover:bg-[#002875] text-white text-xs font-bold transition-all cursor-pointer shadow-md shadow-navy-950/15 active:scale-95"
+                    >
+                      <span>Xem chi tiết tiến trình</span>
+                      <ChevronRight size={13} />
+                    </Link>
+                  </div>
                 </div>
               </div>
             );
           })}
+
+          {/* Pagination Controls */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between bg-white border border-slate-100/90 rounded-[20px] p-3.5 px-5 shadow-2xs text-xs">
+              <span className="text-slate-500">
+                Hiển thị trang <strong className="text-[#001743]">{pageIndex}</strong> / {totalPages} (Tổng{" "}
+                {totalCount} hợp đồng)
+              </span>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pageIndex <= 1}
+                  onClick={() => setPageIndex((p) => Math.max(1, p - 1))}
+                  className="px-4 py-1.5 rounded-full border border-slate-200 bg-white disabled:opacity-40 font-bold text-slate-700 cursor-pointer disabled:cursor-not-allowed shadow-2xs text-xs hover:bg-slate-50"
+                >
+                  ← Trước
+                </button>
+                <button
+                  type="button"
+                  disabled={pageIndex >= totalPages}
+                  onClick={() => setPageIndex((p) => Math.min(totalPages, p + 1))}
+                  className="px-4 py-1.5 rounded-full border border-slate-200 bg-white disabled:opacity-40 font-bold text-slate-700 cursor-pointer disabled:cursor-not-allowed shadow-2xs text-xs hover:bg-slate-50"
+                >
+                  Sau →
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
+
     </div>
   );
 }

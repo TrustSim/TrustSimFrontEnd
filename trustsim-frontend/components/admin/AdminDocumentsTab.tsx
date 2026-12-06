@@ -1,6 +1,9 @@
+/* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: design.md · designed-as-app */
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { Checkbox, Input, Select, Tag as AntTag } from "antd";
+import type { ColumnsType } from "antd/es/table";
 import {
   FileText,
   Plus,
@@ -31,7 +34,8 @@ import {
   HelpCircle,
 } from "lucide-react";
 import ImportExportBar from "@/components/admin/ImportExportBar";
-import { ExcelColumnDef } from "@/services/excelService";
+import { AdminDataTable, AdminIconButton, AdminPageHeader } from "@/components/admin/AdminDataPrimitives";
+import { ExcelColumnDef, exportTableToExcel } from "@/services/excelService";
 import {
   getDocuments,
   createDocument,
@@ -54,6 +58,9 @@ import {
   BtnSecondary,
 } from "@/components/ui/RightDrawer";
 import { Pagination } from "@/components/ui/Pagination";
+import { AdminSortButton, toggleSort, type SortDirection } from "@/components/admin/AdminPrimitives";
+import { DocumentSortBy } from "@/types/api-filters";
+import type { DocumentStatusEnum } from "@/services/documentService";
 
 const DOCUMENT_EXPORT_COLUMNS: ExcelColumnDef<DocumentDto>[] = [
   { header: "Mã tài liệu", key: "id", width: 36 },
@@ -95,11 +102,18 @@ export function AdminDocumentsTab() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [sortKey, setSortKey] = useState<"name" | "date">("date");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [activeOnly, setActiveOnly] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<DocumentStatusEnum | "">("");
+  const [typeFilter, setTypeFilter] = useState<DocumentTypeEnum | "">("");
+  const [totalCount, setTotalCount] = useState(0);
+  const [exporting, setExporting] = useState(false);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 8;
+  const [pageSize, setPageSize] = useState(10);
 
   // Drawer Modes: "upload" (file) | "ingest" (url) | "create" (manual) | "edit"
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -141,8 +155,18 @@ export function AdminDocumentsTab() {
     try {
       if (!isSilent) setLoading(true);
       else setRefreshing(true);
-      const data = await getDocuments(activeOnly);
-      setDocuments(data);
+      const data = await getDocuments({
+        pageIndex: currentPage,
+        pageSize,
+        keyword: debouncedSearch || undefined,
+        status: statusFilter || undefined,
+        documentType: typeFilter || undefined,
+        activeOnly: activeOnly ? true : undefined,
+        sortBy: sortKey === "name" ? DocumentSortBy.DocumentName : DocumentSortBy.CreatedDate,
+        sortOrder: sortDirection === "asc" ? "Asc" : "Desc",
+      });
+      setDocuments(data.items);
+      setTotalCount(data.totalCount);
     } catch (err: any) {
       console.error("Lỗi tải danh sách tài liệu:", err);
       showToast(err.message || "Không thể tải danh sách tài liệu.", "error");
@@ -150,35 +174,49 @@ export function AdminDocumentsTab() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [activeOnly]);
+  }, [activeOnly, currentPage, debouncedSearch, pageSize, sortDirection, sortKey, statusFilter, typeFilter]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     fetchDocuments();
   }, [fetchDocuments]);
 
-  // Filtered list
-  const filteredDocs = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return documents;
-    return documents.filter(
-      (d) =>
-        d.documentName.toLowerCase().includes(q) ||
-        d.linkUrl.toLowerCase().includes(q) ||
-        d.id.toLowerCase().includes(q)
-    );
-  }, [documents, search]);
+  const changeSort = (key: "name" | "date") => {
+    const next = toggleSort(sortKey, sortDirection, key);
+    setSortKey(next.key);
+    setSortDirection(next.direction);
+    setCurrentPage(1);
+  };
 
-  // Paginated list
-  const totalPages = Math.ceil(filteredDocs.length / pageSize) || 1;
-  const pagedDocs = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredDocs.slice(start, start + pageSize);
-  }, [filteredDocs, currentPage, pageSize]);
+  const pagedDocs = documents;
 
   // Reset page when filter changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, activeOnly]);
+  }, [debouncedSearch, activeOnly, statusFilter, typeFilter]);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await exportTableToExcel("/Documents/export", {
+        keyword: debouncedSearch || undefined,
+        status: statusFilter || undefined,
+        documentType: typeFilter || undefined,
+        activeOnly: activeOnly ? true : undefined,
+        sortBy: sortKey === "name" ? DocumentSortBy.DocumentName : DocumentSortBy.CreatedDate,
+        sortOrder: sortDirection === "asc" ? "Asc" : "Desc",
+      }, "TrustSim_Documents");
+      showToast("Đã xuất toàn bộ tài liệu phù hợp với bộ lọc.");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Không thể xuất file Excel.", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // Open Drawer: Add Document (with choices: Ingest URL, Upload File, Manual)
   const handleOpenAddDocument = (defaultTab: "ingest" | "upload" | "create" = "ingest") => {
@@ -420,8 +458,17 @@ export function AdminDocumentsTab() {
     return <FileText size={16} className="text-slate-600" />;
   };
 
+  const tableColumns: ColumnsType<DocumentDto> = [
+    { title: "STT", key: "index", width: 64, align: "center", render: (_value, _doc, index) => (currentPage - 1) * pageSize + index + 1 },
+    { title: <AdminSortButton label="Tên tài liệu / Văn bản" active={sortKey === "name"} direction={sortDirection} onClick={() => changeSort("name")} />, key: "document", width: 280, render: (_, doc) => <div className="flex items-start gap-3"><span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100">{getFileIcon(doc.linkUrl || doc.documentName)}</span><div className="min-w-0"><strong className="block truncate text-xs text-[var(--admin-ink)]">{doc.documentName}</strong><span className="block truncate font-mono text-[11px] text-slate-500">{doc.id}</span></div></div> },
+    { title: "Đường dẫn / Tệp nguồn", dataIndex: "linkUrl", key: "source", width: 240, ellipsis: true, render: (value) => value ? <span className="font-mono text-xs text-blue-700">{value}</span> : "—" },
+    { title: "Học dữ liệu", key: "ingest", width: 135, render: (_, doc) => <AntTag className="cursor-pointer" color="processing" onClick={() => handleOpenStatus(doc)}>Kiểm tra</AntTag> },
+    { title: <AdminSortButton label="Ngày tạo" active={sortKey === "date"} direction={sortDirection} onClick={() => changeSort("date")} />, dataIndex: "createdDate", key: "createdDate", width: 170, render: (value) => value ? new Date(value).toLocaleString("vi-VN") : "—" },
+    { title: "Thao tác", key: "actions", width: 168, fixed: "right", align: "right", render: (_, doc) => <div className="flex justify-end gap-1"><AdminIconButton label="Xem tiến độ nạp AI" icon={Cpu} onClick={() => handleOpenStatus(doc)} />{doc.linkUrl?.startsWith("http") ? <AdminIconButton label="Mở liên kết" icon={ExternalLink} onClick={() => window.open(doc.linkUrl, "_blank", "noopener,noreferrer")} /> : null}<AdminIconButton label="Chỉnh sửa tài liệu" icon={Edit3} onClick={() => handleOpenEdit(doc)} /><AdminIconButton label="Xóa tài liệu" icon={Trash2} danger onClick={() => setDeleteModalDoc(doc)} /></div> },
+  ];
+
   return (
-    <div className="space-y-4">
+    <div className="admin-tab admin-tab-documents space-y-4">
       {/* Toast Notification */}
       {toastMessage && (
         <div
@@ -439,30 +486,20 @@ export function AdminDocumentsTab() {
         </div>
       )}
 
-      {/* ─── 1. Header Card with Direct Ingest & Upload Action Buttons ─── */}
-      <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-base font-bold text-[#001743]">
-              Quản Lý Tài Liệu &amp; Cơ Sở Tri Thức AI
-            </h1>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 font-mono">
-              {documents.length} văn bản
-            </span>
-          </div>
-          <p className="text-xs text-[#6B7280] mt-0.5">
-            Quản lý văn bản pháp lý, chính sách và nạp tài liệu định giá SIM số đẹp cho hệ thống AI.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+      <AdminPageHeader
+        title="Quản Lý Tài Liệu & Cơ Sở Tri Thức AI"
+        description="Quản lý văn bản pháp lý, chính sách và nạp tài liệu định giá SIM số đẹp cho hệ thống AI."
+        badge={`${totalCount} văn bản`}
+        actions={<>
           <ImportExportBar
-            data={filteredDocs}
+            data={documents}
             columns={DOCUMENT_EXPORT_COLUMNS}
             filename="TrustSim_Documents"
             sheetName="DanhSachTaiLieu"
             showImport={false}
             entityName="tài liệu"
+            onExport={handleExport}
+            exportLoading={exporting}
           />
 
           <button
@@ -470,7 +507,7 @@ export function AdminDocumentsTab() {
             onClick={() => fetchDocuments(true)}
             disabled={refreshing || loading}
             title="Làm mới dữ liệu"
-            className="p-2 text-[#4B5563] hover:text-[#001743] hover:bg-slate-100 border border-[#D1D5DB] rounded-[6px] transition-colors bg-white disabled:opacity-50"
+            className="p-2 text-[#4B5563] hover:text-[#001743] hover:bg-slate-50 border border-[#e4e7ec] rounded-lg transition-colors bg-white disabled:opacity-50"
           >
             <RefreshCw size={14} className={refreshing ? "animate-spin text-[#001743]" : ""} />
           </button>
@@ -479,18 +516,18 @@ export function AdminDocumentsTab() {
           <button
             type="button"
             onClick={() => handleOpenAddDocument("ingest")}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#001743] hover:bg-[#00266B] text-white text-xs font-bold rounded-[6px] transition-colors shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#001743] hover:bg-[#00266B] text-white text-xs font-bold rounded-lg transition-colors shadow-2xs"
           >
             <Plus size={15} />
             <span>Thêm tài liệu</span>
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* ─── 2. KPI Overview Cards ─── */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
         {/* Total Docs */}
-        <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-3.5 shadow-xs flex items-center gap-3.5">
+        <div className="admin-kpi bg-white border border-[#e4e7ec] rounded-xl p-3.5 shadow-2xs flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
             <FileText size={18} strokeWidth={1.75} />
           </div>
@@ -499,13 +536,13 @@ export function AdminDocumentsTab() {
               Tổng số tài liệu
             </div>
             <div className="text-xl font-bold text-[#001743] mt-0.5 font-mono">
-              {documents.length}
+              {totalCount}
             </div>
           </div>
         </div>
 
         {/* External Links */}
-        <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-3.5 shadow-xs flex items-center gap-3.5">
+        <div className="admin-kpi bg-white border border-[#e4e7ec] rounded-xl p-3.5 shadow-2xs flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
             <Globe size={18} strokeWidth={1.75} />
           </div>
@@ -520,7 +557,7 @@ export function AdminDocumentsTab() {
         </div>
 
         {/* Direct Uploads / Internal */}
-        <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-3.5 shadow-xs flex items-center gap-3.5">
+        <div className="admin-kpi bg-white border border-[#e4e7ec] rounded-xl p-3.5 shadow-2xs flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-lg bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
             <Cpu size={18} strokeWidth={1.75} />
           </div>
@@ -535,7 +572,7 @@ export function AdminDocumentsTab() {
         </div>
 
         {/* Latest Update */}
-        <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-3.5 shadow-xs flex items-center gap-3.5">
+        <div className="admin-kpi bg-white border border-[#e4e7ec] rounded-xl p-3.5 shadow-2xs flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
             <Calendar size={18} strokeWidth={1.75} />
           </div>
@@ -557,47 +594,40 @@ export function AdminDocumentsTab() {
       </div>
 
       {/* ─── 3. Search & Filters Bar ─── */}
-      <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-        <div className="relative flex-1 max-w-md">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
+      <div className="bg-white border border-[#e4e7ec] rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+        <div className="flex-1 max-w-md min-w-56">
+          <Input allowClear prefix={<Search size={15} className="text-slate-400" />}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm kiếm theo tên tài liệu, URL hoặc ID..."
-            className="w-full text-xs pl-9 pr-8 py-1.5 bg-white border border-[#D1D5DB] rounded-[6px] focus:outline-none focus:border-[#001743] transition-colors"
+            placeholder="Tìm kiếm theo tên tài liệu, URL hoặc ID…"
           />
-          {search && (
-            <button
-              onClick={() => setSearch("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-            >
-              <X size={13} />
-            </button>
-          )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={activeOnly}
-              onChange={(e) => setActiveOnly(e.target.checked)}
-              className="w-3.5 h-3.5 rounded text-[#001743] focus:ring-[#001743] border-slate-300"
-            />
-            <span>Chỉ hiển thị đang kích hoạt</span>
-          </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={statusFilter} onChange={(value) => setStatusFilter(value as DocumentStatusEnum | "")} className="min-w-44" aria-label="Lọc trạng thái xử lý" options={[
+            { value: "", label: "Tất cả trạng thái" }, { value: "PENDING", label: "Chờ xử lý" }, { value: "CRAWLING", label: "Đang thu thập" }, { value: "PROCESSING", label: "Đang xử lý" }, { value: "INDEXED", label: "Đã lập chỉ mục" }, { value: "FAILED", label: "Thất bại" },
+          ]} />
+          <Select value={typeFilter} onChange={(value) => setTypeFilter(value as DocumentTypeEnum | "")} className="min-w-40" aria-label="Lọc loại tài liệu" options={[{ value: "", label: "Tất cả loại" }, ...DOCUMENT_TYPES.map((type) => ({ value: type.value, label: type.label }))]} />
+          <Checkbox checked={activeOnly} onChange={(event) => setActiveOnly(event.target.checked)}>Chỉ hiển thị đang kích hoạt</Checkbox>
         </div>
       </div>
 
       {/* ─── 4. Table / Content View ─── */}
-      <div className="bg-white border border-[#E2E8F0] rounded-[8px] shadow-xs overflow-hidden">
+      <AdminDataTable<DocumentDto>
+        rowKey="id"
+        loading={loading}
+        columns={tableColumns}
+        dataSource={pagedDocs}
+        locale={{ emptyText: search ? `Không tìm thấy tài liệu phù hợp với "${search}"` : "Chưa có tài liệu nào" }}
+        pagination={{ current: currentPage, pageSize, total: totalCount, onChange: (page, size) => { setCurrentPage(page); setPageSize(size); } }}
+      />
+      <div className="hidden bg-white border border-[#e4e7ec] rounded-xl shadow-2xs overflow-hidden" aria-hidden="true">
         {loading ? (
           <div className="py-20 flex flex-col items-center justify-center text-slate-400 gap-3">
             <Loader2 size={28} className="animate-spin text-[#001743]" />
             <span className="text-xs">Đang tải danh sách tài liệu...</span>
           </div>
-        ) : filteredDocs.length === 0 ? (
+        ) : documents.length === 0 ? (
           <div className="py-16 text-center">
             <div className="w-14 h-14 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
               <BookOpen size={24} />
@@ -625,10 +655,10 @@ export function AdminDocumentsTab() {
                 <thead>
                   <tr className="border-b border-slate-200/80 bg-slate-50/75 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
                     <th className="py-3 px-4 w-12 text-center">STT</th>
-                    <th className="py-3 px-4">Tên tài liệu / Văn bản</th>
+                    <th className="py-3 px-4"><AdminSortButton label="Tên tài liệu / Văn bản" active={sortKey === "name"} direction={sortDirection} onClick={() => changeSort("name")} /></th>
                     <th className="py-3 px-4">Đường dẫn / Tệp nguồn</th>
                     <th className="py-3 px-4 w-36">Trạng thái học dữ liệu</th>
-                    <th className="py-3 px-4 w-40">Ngày tạo</th>
+                    <th className="py-3 px-4 w-40"><AdminSortButton label="Ngày tạo" active={sortKey === "date"} direction={sortDirection} onClick={() => changeSort("date")} /></th>
                     <th className="py-3 px-4 w-36 text-right">Thao tác</th>
                   </tr>
                 </thead>
@@ -768,13 +798,17 @@ export function AdminDocumentsTab() {
             </div>
 
             {/* Pagination */}
-            {filteredDocs.length > pageSize && (
-              <Pagination
-                pageIndex={currentPage}
-                pageSize={pageSize}
-                totalCount={filteredDocs.length}
-                onPageChange={setCurrentPage}
-              />
+            {totalCount > pageSize && (
+            <Pagination
+              pageIndex={currentPage}
+              pageSize={pageSize}
+              totalCount={totalCount}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+              }}
+            />
             )}
           </>
         )}
@@ -806,7 +840,7 @@ export function AdminDocumentsTab() {
                     setActiveTab("ingest");
                     setFormError(null);
                   }}
-                  className={`py-2 rounded-md transition-all flex items-center justify-center gap-1.5 ${activeTab === "ingest"
+                  className={`py-2 rounded-md transition-colors duration-150 flex items-center justify-center gap-1.5 ${activeTab === "ingest"
                       ? "bg-white text-[#001743] shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                     }`}
@@ -820,7 +854,7 @@ export function AdminDocumentsTab() {
                     setActiveTab("upload");
                     setFormError(null);
                   }}
-                  className={`py-2 rounded-md transition-all flex items-center justify-center gap-1.5 ${activeTab === "upload"
+                  className={`py-2 rounded-md transition-colors duration-150 flex items-center justify-center gap-1.5 ${activeTab === "upload"
                       ? "bg-white text-[#001743] shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                     }`}
@@ -834,7 +868,7 @@ export function AdminDocumentsTab() {
                     setActiveTab("create");
                     setFormError(null);
                   }}
-                  className={`py-2 rounded-md transition-all flex items-center justify-center gap-1.5 ${activeTab === "create"
+                  className={`py-2 rounded-md transition-colors duration-150 flex items-center justify-center gap-1.5 ${activeTab === "create"
                       ? "bg-white text-[#001743] shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                     }`}
@@ -863,7 +897,7 @@ export function AdminDocumentsTab() {
                   onDragLeave={() => setDragOver(false)}
                   onDrop={handleDrop}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-all ${dragOver
+                  className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-[border-color,background-color] duration-150 ${dragOver
                       ? "border-[#001743] bg-blue-50/50"
                       : selectedFile
                         ? "border-emerald-300 bg-emerald-50/30"
@@ -1242,7 +1276,7 @@ export function AdminDocumentsTab() {
                 type="button"
                 onClick={() => setDeleteModalDoc(null)}
                 disabled={deleting}
-                className="px-3.5 py-1.5 border border-slate-200 text-xs font-semibold text-slate-600 rounded-lg hover:bg-slate-50 transition-colors"
+                className="px-3.5 py-1.5 border border-[#e4e7ec] text-xs font-semibold text-slate-600 rounded-lg hover:bg-slate-50 transition-colors"
               >
                 Hủy bỏ
               </button>
@@ -1250,12 +1284,12 @@ export function AdminDocumentsTab() {
                 type="button"
                 onClick={handleDeleteConfirm}
                 disabled={deleting}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg transition-colors shadow-xs disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-[#E4011E] hover:bg-[#c8001a] text-white text-xs font-bold rounded-lg transition-colors shadow-2xs disabled:opacity-50"
               >
                 {deleting ? (
                   <>
                     <Loader2 size={12} className="animate-spin" />
-                    <span>Đang xóa...</span>
+                    <span>Đang xóa…</span>
                   </>
                 ) : (
                   <span>Xác nhận xóa</span>

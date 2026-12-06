@@ -1,18 +1,22 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import SigningSetupNotice from "@/components/signing/SigningSetupNotice";
+import React, { Suspense, useState, useEffect, useCallback, useRef } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { authService } from "@/services/authService";
 import { walletService } from "@/services/walletService";
 import { ekycService, IdentityVerificationDto } from "@/services/ekycService";
 import { AuthResponseDto, UserProfileDto } from "@/types/auth";
 import { WalletDto } from "@/types/wallet";
-import { ToastContainer, ToastMessage } from "@/components/ui/Toast";
+import { ToastMessage } from "@/components/ui/Toast";
+import { showToast } from "@/components/layout/AppShell";
 import { DepositModal } from "@/components/wallet/DepositModal";
 import { WithdrawModal } from "@/components/wallet/WithdrawModal";
 
 import { ProfileIcons as Icons } from "@/components/profile/ProfileIcons";
-import { ProfileTab } from "@/components/profile/types";
-import { Camera, Loader2 } from "lucide-react";
+import { ProfileTab } from "@/types/types";
+import { Camera, Loader2, Sparkles, Check, Clock, Plus, ArrowUpRight, ShieldCheck, Wallet } from "lucide-react";
 import { uploadImageToCloudinary } from "@/services/cloudinaryService";
 
 // Modular Tab Components
@@ -20,6 +24,7 @@ import OverviewTab from "@/components/profile/OverviewTab";
 import EkycTab from "@/components/profile/EkycTab";
 import OwnedSimsTab from "@/components/profile/OwnedSimsTab";
 import BidsTab from "@/components/profile/BidsTab";
+import SettlementsTab from "@/components/profile/SettlementsTab";
 import TransactionsTab from "@/components/profile/TransactionsTab";
 import ContractsTab from "@/components/profile/ContractsTab";
 import SettingsTab from "@/components/profile/SettingsTab";
@@ -29,18 +34,27 @@ const TABS: { key: ProfileTab; icon: React.ComponentType<{ size?: number }>; lab
   { key: "ekyc", icon: Icons.ShieldCheck, label: "Xác thực eKYC" },
   { key: "auctions", icon: Icons.Inbox, label: "SIM sở hữu" },
   { key: "bids", icon: Icons.Gavel, label: "Đang đấu giá" },
-  { key: "transactions", icon: Icons.Wallet, label: "Giao dịch Ví" },
+  { key: "settlements", icon: Icons.FileCheck, label: "Hoàn tất giao dịch" },
+  { key: "transactions", icon: Icons.Wallet, label: "Giao dịch ví" },
   { key: "contracts", icon: Icons.FileText, label: "Hợp đồng" },
   { key: "settings", icon: Icons.Settings, label: "Cài đặt & Bảo mật" },
 ];
 
-export default function ProfilePage() {
-  const [activeTab, setActiveTab] = useState<ProfileTab>("overview");
+const PROFILE_TAB_KEYS = new Set<ProfileTab>(TABS.map((tab) => tab.key));
+
+function getProfileTab(value: string | null): ProfileTab {
+  if (value === "trades") return "contracts";
+  return value && PROFILE_TAB_KEYS.has(value as ProfileTab) ? (value as ProfileTab) : "overview";
+}
+
+function ProfilePageInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const [activeTab, setActiveTab] = useState<ProfileTab>(() => getProfileTab(searchParams.get("tab")));
   const [user, setUser] = useState<AuthResponseDto | null>(null);
   const [profile, setProfile] = useState<UserProfileDto | null>(null);
   const [wallet, setWallet] = useState<WalletDto | null>(null);
   const [loading, setLoading] = useState(true);
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   // eKYC State
   const [kycStatus, setKycStatus] = useState<IdentityVerificationDto | null>(null);
@@ -52,13 +66,16 @@ export default function ProfilePage() {
   const [withdrawModalOpen, setWithdrawModalOpen] = useState(false);
   const [walletRefreshKey, setWalletRefreshKey] = useState(0);
 
-  const addToast = (toast: Omit<ToastMessage, "id">) => {
-    const id = Date.now().toString() + Math.random().toString(36).substring(2, 5);
-    setToasts((prev) => [...prev, { ...toast, id }]);
-  };
+  const handleTabChange = useCallback(
+    (tab: ProfileTab) => {
+      setActiveTab(tab);
+      router.replace(`/profile?tab=${tab}`, { scroll: false });
+    },
+    [router]
+  );
 
-  const removeToast = (id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+  const addToast = (toast: Omit<ToastMessage, "id">) => {
+    showToast(toast);
   };
 
   const fetchWallet = () => {
@@ -91,40 +108,39 @@ export default function ProfilePage() {
     const currentUser = authService.getUser();
     setUser(currentUser);
 
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const tabParam = params.get("tab") as ProfileTab;
-      if (tabParam && ["overview", "ekyc", "auctions", "bids", "transactions", "contracts", "settings"].includes(tabParam)) {
-        setActiveTab(tabParam);
-      }
-    }
+    setActiveTab(getProfileTab(searchParams.get("tab")));
 
     if (authService.isAuthenticated()) {
       Promise.all([
-        authService.getProfile().then((data) => setProfile(data)).catch(() => { }),
-        walletService.getMyWallet().then((data) => setWallet(data)).catch(() => { }),
+        authService
+          .getProfile()
+          .then((data) => setProfile(data))
+          .catch(() => { }),
+        walletService
+          .getMyWallet()
+          .then((data) => setWallet(data))
+          .catch(() => { }),
         fetchKyc(),
       ]).finally(() => setLoading(false));
     } else {
       setLoading(false);
     }
-  }, []);
+  }, [searchParams]);
 
   // Người dùng được xem là ĐÃ XÁC THỰC nếu có bất kỳ hồ sơ eKYC nào hợp lệ (VERIFIED)
   const isEkycVerified =
-    ekycService.isVerified(kycStatus) ||
-    kycHistory.some((h) => ekycService.isVerified(h));
+    ekycService.isVerified(kycStatus) || kycHistory.some((h) => ekycService.isVerified(h));
 
-  const displayName = profile?.fullName || user?.fullName || "Nguyễn Văn An";
+  const displayName = profile?.fullName || user?.fullName || "Thành viên TrustSim";
   const displayEmail = profile?.email || user?.email || "customer@trustsim.vn";
-  const displayPhone = profile?.phoneNumber || user?.phoneNumber || "0901 234 567";
-  const displayIdentity = profile?.identityNumber || "001201012345";
+  const displayPhone = profile?.phoneNumber || user?.phoneNumber || "";
+  const displayIdentity = profile?.identityNumber || "";
   const rawAvatar = profile?.avatarImg || user?.avatarImg || "";
   const displayAvatar = rawAvatar && !rawAvatar.includes("trustsim.vn") ? rawAvatar : "";
-  const initialChar = displayName.charAt(0).toUpperCase();
+  const initialChar = (displayName || user?.userName || "T").charAt(0).toUpperCase();
 
   // Cloudinary Avatar upload state
-  const avatarInputRef = React.useRef<HTMLInputElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
 
   const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -159,20 +175,20 @@ export default function ProfilePage() {
         addToast({
           type: "success",
           title: "Thành công",
-          message: "Đã cập nhật ảnh đại diện lên Cloudinary thành công!",
+          message: "Đã cập nhật ảnh đại diện mới thành công!",
         });
       } else {
         addToast({
           type: "error",
           title: "Lỗi tải ảnh",
-          message: res.error || "Không thể tải ảnh đại diện lên Cloudinary.",
+          message: res.error || "Không thể tải ảnh đại diện lên máy chủ.",
         });
       }
     } catch (err: any) {
       addToast({
         type: "error",
         title: "Lỗi tải ảnh",
-        message: err.message || "Không thể tải ảnh đại diện lên Cloudinary.",
+        message: err.message || "Không thể tải ảnh đại diện.",
       });
     } finally {
       setAvatarUploading(false);
@@ -186,9 +202,7 @@ export default function ProfilePage() {
   const lockedBalance = wallet?.lockedBalance ?? profile?.wallet?.lockedBalance ?? 0;
 
   return (
-    <div style={{ minHeight: "100vh", background: "#F8F9FA", paddingTop: 64 }}>
-      <ToastContainer toasts={toasts} onClose={removeToast} />
-
+    <div className="min-h-screen bg-[#F7F8FD] text-[#0B1630] font-sans flex flex-col pt-16">
       {/* Modals */}
       <DepositModal
         isOpen={depositModalOpen}
@@ -196,11 +210,6 @@ export default function ProfilePage() {
         onSuccess={() => {
           fetchWallet();
           setWalletRefreshKey((k) => k + 1);
-          addToast({
-            type: "success",
-            title: "Yêu cầu nạp tiền",
-            message: "Hệ thống sẽ tự động cập nhật số dư khi nhận được thanh toán.",
-          });
         }}
       />
 
@@ -214,78 +223,54 @@ export default function ProfilePage() {
           addToast({
             type: "success",
             title: "Rút tiền thành công",
-            message: `Đã tạo lệnh rút ${tx.amount.toLocaleString("vi-VN")} ₫ về ${tx.destinationBankName || "ngân hàng"}.`,
+            message: `Đã tạo lệnh rút ${tx.amount.toLocaleString("vi-VN")} ₫ về ${tx.destinationBankName || "ngân hàng"
+              }.`,
           });
         }}
       />
 
-      {/* ═══════════════════════════════════════════════════════════
-          1. HERO HEADER: Glassmorphism / Deep Navy Signature Section
-      ═══════════════════════════════════════════════════════════ */}
-      <section
-        style={{
-          background: "linear-gradient(135deg, #001743 0%, #002266 60%, #0A1931 100%)",
-          color: "#FFFFFF",
-          padding: "36px 0 28px",
-          position: "relative",
-          overflow: "hidden",
-          borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-        }}
-      >
-        <div className="container" style={{ maxWidth: 1180, margin: "0 auto", padding: "0 20px" }}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 32, alignItems: "center" }}>
-            {/* Left Column: Avatar & Personal Credentials */}
-            <div style={{ display: "flex", alignItems: "center", gap: 24, flexWrap: "wrap" }}>
-              <div style={{ position: "relative" }}>
+      {/* ═══ 1. PROFILE SHOWCASE HERO: SOFT-CLOUD NAVY (COMPACT) ═══════ */}
+      <div className="px-3 sm:px-6 pt-4 pb-2">
+        <section className="relative mx-auto max-w-[1180px] overflow-hidden rounded-[28px] border border-white bg-gradient-to-b from-[#f1f3ff] via-[#e4e9ff] to-[#d3dbff] p-4 sm:p-5 shadow-[0_12px_40px_rgba(0,23,67,0.06)]">
+          {/* Ambient Glow Orbs */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 -left-20 h-72 w-72 rounded-full bg-white/70 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-10 -right-20 h-72 w-72 rounded-full bg-[#8c9cff]/30 blur-3xl"
+          />
+
+          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[1fr_auto] gap-4 items-center">
+            {/* Left Column: Avatar & User Identity */}
+            <div className="flex flex-wrap items-center gap-4">
+              {/* Avatar with Camera upload */}
+              <div className="relative shrink-0">
                 <input
                   type="file"
                   ref={avatarInputRef}
                   onChange={handleAvatarChange}
                   accept="image/*"
-                  style={{ display: "none" }}
+                  className="hidden"
                 />
                 <div
                   onClick={() => avatarInputRef.current?.click()}
-                  style={{
-                    width: 80,
-                    height: 80,
-                    borderRadius: "50%",
-                    background: "linear-gradient(135deg, #E4011E 0%, #B91C1C 100%)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: 32,
-                    fontWeight: 900,
-                    color: "#FFFFFF",
-                    boxShadow: "0 8px 24px rgba(228, 1, 30, 0.35)",
-                    border: "3px solid rgba(255, 255, 255, 0.2)",
-                    overflow: "hidden",
-                    cursor: "pointer",
-                    position: "relative",
-                  }}
-                  title="Nhấn để đổi ảnh đại diện (Cloudinary)"
+                  className="relative h-15 w-15 sm:h-16 sm:w-16 cursor-pointer overflow-hidden rounded-full border-3 border-white bg-gradient-to-br from-[#0B2A6B] to-[#001743] shadow-[0_8px_20px_rgba(0,23,67,0.2)] flex items-center justify-center font-bold text-xl text-white select-none transition-transform hover:scale-102"
+                  title="Nhấn để đổi ảnh đại diện"
                 >
                   {displayAvatar ? (
                     <img
                       src={displayAvatar}
                       alt={displayName}
-                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                      className="h-full w-full object-cover"
                     />
                   ) : (
                     initialChar
                   )}
                   {avatarUploading && (
-                    <div
-                      style={{
-                        position: "absolute",
-                        inset: 0,
-                        backgroundColor: "rgba(0, 0, 0, 0.6)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <Loader2 size={24} className="animate-spin text-white" />
+                    <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+                      <Loader2 size={20} className="animate-spin text-white" />
                     </div>
                   )}
                 </div>
@@ -295,298 +280,250 @@ export default function ProfilePage() {
                   type="button"
                   onClick={() => avatarInputRef.current?.click()}
                   disabled={avatarUploading}
-                  style={{
-                    position: "absolute",
-                    bottom: 0,
-                    left: -2,
-                    width: 26,
-                    height: 26,
-                    borderRadius: "50%",
-                    background: "#001743",
-                    border: "2px solid #FFFFFF",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#FFFFFF",
-                    cursor: "pointer",
-                    boxShadow: "0 2px 6px rgba(0,0,0,0.3)",
-                    transition: "transform 0.15s ease",
-                  }}
-                  title="Tải ảnh đại diện lên Cloudinary"
+                  className="absolute -bottom-1 -left-1 grid h-6 w-6 cursor-pointer place-items-center rounded-full border-2 border-white bg-[#001743] text-white shadow-xs transition-transform hover:scale-110"
+                  title="Tải ảnh đại diện"
+                  aria-label="Tải ảnh đại diện"
                 >
                   {avatarUploading ? (
-                    <Loader2 size={12} className="animate-spin" />
+                    <Loader2 size={11} className="animate-spin" />
                   ) : (
-                    <Camera size={12} />
+                    <Camera size={11} />
                   )}
                 </button>
 
+                {/* Status Indicator Dot */}
                 <div
-                  style={{
-                    position: "absolute",
-                    bottom: 2,
-                    right: 2,
-                    width: 22,
-                    height: 22,
-                    borderRadius: "50%",
-                    background: isEkycVerified ? "#16A34A" : "#D97706",
-                    border: "2.5px solid #001743",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#FFFFFF",
-                  }}
+                  className={`absolute -bottom-1 -right-1 grid h-5.5 w-5.5 place-items-center rounded-full border-2 border-white text-white ${isEkycVerified ? "bg-emerald-600" : "bg-amber-500"
+                    }`}
                   title={isEkycVerified ? "Tài khoản đã xác minh eKYC" : "Tài khoản chưa hoàn tất eKYC"}
                 >
-                  {isEkycVerified ? <Icons.Check size={13} /> : <Icons.Clock size={11} />}
+                  {isEkycVerified ? <Check size={12} strokeWidth={2.5} /> : <Clock size={10} />}
                 </div>
               </div>
 
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6, flexWrap: "wrap" }}>
-                  <h1 style={{ fontSize: 22, fontWeight: 900, color: "#FFFFFF", margin: 0, letterSpacing: "-0.01em" }}>
+              {/* Identity details */}
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#001743] leading-tight">
                     {displayName}
                   </h1>
+
                   {isEkycVerified ? (
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        fontSize: 11,
-                        fontWeight: 700,
-                        color: "#86EFAC",
-                        background: "rgba(22, 163, 74, 0.22)",
-                        border: "1px solid rgba(134, 239, 172, 0.35)",
-                        padding: "3px 10px",
-                        borderRadius: 9999,
-                      }}
-                    >
-                      <Icons.Check size={12} /> Đã xác thực eKYC
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 shadow-2xs">
+                      <ShieldCheck size={12} /> Đã xác thực eKYC
                     </span>
                   ) : (
                     <button
-                      onClick={() => setActiveTab("ekyc")}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        fontSize: 11,
-                        fontWeight: 700,
-                        color: "#FDE047",
-                        background: "rgba(245, 158, 11, 0.25)",
-                        border: "1px solid rgba(253, 224, 71, 0.4)",
-                        padding: "3px 10px",
-                        borderRadius: 9999,
-                        cursor: "pointer",
-                      }}
-                      title="Bấm để chuyển tới tab xác thực eKYC"
+                      type="button"
+                      onClick={() => handleTabChange("ekyc")}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 shadow-2xs hover:bg-amber-100 transition-colors"
+                      title="Nhấn để hoàn tất xác thực danh tính"
                     >
-                      <Icons.Clock size={11} /> Chưa xác thực eKYC (Bấm để nộp)
+                      <Clock size={11} /> Chưa eKYC (Nhấn để nộp)
                     </button>
                   )}
                 </div>
 
-                <div style={{ display: "flex", alignItems: "center", gap: 14, color: "rgba(255, 255, 255, 0.72)", fontSize: 13, flexWrap: "wrap", marginBottom: 10 }}>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
                   <span>{displayEmail}</span>
-                  <span>·</span>
-                  <span>{displayPhone}</span>
-                  <span>·</span>
-                  <span>CCCD: {displayIdentity}</span>
-                </div>
-
-                <div style={{ display: "flex", gap: 20, fontSize: 12, color: "rgba(255, 255, 255, 0.65)" }}>
-                  <span>Thành viên từ: <strong style={{ color: "#FFFFFF" }}>01/2025</strong></span>
-                  <span>·</span>
-                  <span>
-                    Trạng thái định danh:{" "}
-                    <strong style={{ color: isEkycVerified ? "#86EFAC" : "#FDE047" }}>
-                      {isEkycVerified ? "Đã đối soát CCCD" : "Chờ nộp hồ sơ eKYC"}
-                    </strong>
-                  </span>
+                  {displayPhone && (
+                    <>
+                      <span className="text-slate-300">•</span>
+                      <span className="font-mono">{displayPhone}</span>
+                    </>
+                  )}
+                  {displayIdentity && (
+                    <>
+                      <span className="text-slate-300">•</span>
+                      <span>CCCD: <strong className="font-mono">{displayIdentity}</strong></span>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
 
             {/* Right Column: Real-time Wallet Card */}
-            <div
-              style={{
-                background: "#FFFFFF",
-                borderRadius: 12,
-                padding: "20px 24px",
-                minWidth: 290,
-                color: "#001743",
-                boxShadow: "0 14px 34px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08)",
-                border: "1px solid rgba(255, 255, 255, 0.8)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 12,
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: 11, fontWeight: 800, color: "#6B7280", letterSpacing: "0.05em", textTransform: "uppercase" }}>
+            <div className="rounded-[22px] border border-white/95 bg-white/85 p-3.5 sm:p-4 shadow-[0_8px_24px_rgba(0,23,67,0.05)] backdrop-blur-xl min-w-[260px] space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Số Dư Khả Dụng
                 </span>
-                <span style={{ fontSize: 11, color: "#16A34A", fontWeight: 700, background: "#F0FDF4", padding: "2px 6px", borderRadius: 4 }}>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700 border border-emerald-200">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   Hoạt động
                 </span>
               </div>
 
               <div>
-                <div style={{ fontSize: 24, fontWeight: 900, color: "#E4011E", fontVariantNumeric: "tabular-nums", letterSpacing: "-0.02em", lineHeight: 1 }}>
-                  {availableBalance.toLocaleString("vi-VN")} <span style={{ fontSize: 15, fontWeight: 700 }}>₫</span>
-                </div>
+                {(() => {
+                  const formatted = availableBalance.toLocaleString("vi-VN");
+                  const sizeClass = formatted.length > 15
+                    ? "text-base sm:text-lg"
+                    : formatted.length > 11
+                      ? "text-lg sm:text-xl"
+                      : "text-xl sm:text-2xl";
+                  return (
+                    <div className={`${sizeClass} font-mono font-bold text-[#001743] tabular-nums leading-tight truncate`} title={`${formatted} ₫`}>
+                      {formatted}{" "}
+                      <span className="text-xs font-semibold text-slate-500">₫</span>
+                    </div>
+                  );
+                })()}
                 {lockedBalance > 0 && (
-                  <div style={{ fontSize: 11, color: "#9CA3AF", marginTop: 4 }}>
-                    Tạm giữ cọc: {lockedBalance.toLocaleString("vi-VN")} ₫
+                  <div className="mt-0.5 text-[11px] font-medium text-slate-500 truncate">
+                    Ký quỹ giữ cọc: <strong className="font-mono">{lockedBalance.toLocaleString("vi-VN")} ₫</strong>
                   </div>
                 )}
               </div>
 
-              {/* Action Buttons Solid */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, paddingTop: 4 }}>
+              {/* Action Buttons: Pill shapes */}
+              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
                 <button
+                  type="button"
                   onClick={() => setDepositModalOpen(true)}
-                  style={{
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    background: "#E4011E",
-                    color: "#FFFFFF",
-                    border: "none",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 4,
-                  }}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-b from-[#0B2A6B] to-[#001743] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-transform hover:-translate-y-0.5 active:scale-95"
                 >
-                  <Icons.Plus /> Nạp tiền
+                  <Plus size={13} /> Nạp tiền
                 </button>
                 <button
+                  type="button"
                   onClick={() => setWithdrawModalOpen(true)}
-                  style={{
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    background: "#F3F4F6",
-                    color: "#001743",
-                    border: "1px solid #D1D5DB",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 4,
-                  }}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-[#001743] shadow-xs transition-colors active:scale-95"
                 >
-                  <Icons.ArrowUpRight /> Rút tiền
+                  <ArrowUpRight size={13} /> Rút tiền
                 </button>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
-      {/* ═══════════════════════════════════════════════════════════
-          2. NAVIGATION: Modern Underline Tabs Bar (Sticky Top)
-      ═══════════════════════════════════════════════════════════ */}
-      <div
-        style={{
-          background: "#FFFFFF",
-          borderBottom: "1px solid #E5E7EB",
-          position: "sticky",
-          top: 64,
-          zIndex: 40,
-          boxShadow: "0 2px 4px rgba(0, 0, 0, 0.02)",
-        }}
-      >
-        <div className="container" style={{ maxWidth: 1180, margin: "0 auto", padding: "0 20px" }}>
-          <div style={{ display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none" }}>
-            {TABS.map((tab) => {
-              const isActive = activeTab === tab.key;
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.key}
-                  onClick={() => setActiveTab(tab.key)}
-                  style={{
-                    padding: "14px 18px",
-                    background: "none",
-                    border: "none",
-                    borderBottom: `3px solid ${isActive ? "#E4011E" : "transparent"}`,
-                    color: isActive ? "#E4011E" : "#4B5563",
-                    fontSize: 13.5,
-                    fontWeight: isActive ? 700 : 500,
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    whiteSpace: "nowrap",
-                    transition: "all 0.2s ease",
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!isActive) e.currentTarget.style.color = "#001743";
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!isActive) e.currentTarget.style.color = "#4B5563";
-                  }}
-                >
-                  <Icon />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+      {/* ═══ 2. PROFILE WORKSPACE: SIDEBAR & ACTIVE TAB ═════ */}
+      <div className="mx-auto max-w-[1180px] w-full px-3 sm:px-6 py-2.5 flex-1">
+        <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] gap-5 items-start">
+          {/* Floating Sidebar Navigation Pill Card */}
+          <aside className="rounded-[28px] border border-[rgba(0,23,67,0.08)] bg-white p-2.5 shadow-xs sticky top-20 backdrop-blur-sm space-y-1 self-start">
+            <div className="px-3 py-1.5 border-b border-slate-100 mb-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Tài khoản
+              </span>
+              <div className="text-xs font-bold text-[#001743]">Không gian cá nhân</div>
+            </div>
+
+            <nav className="space-y-0.5" aria-label="Điều hướng tài khoản">
+              {TABS.map((tab) => {
+                const isActive = activeTab === tab.key;
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => handleTabChange(tab.key)}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`w-full flex items-center gap-2.5 rounded-full px-3 py-2 text-xs transition-all duration-150 cursor-pointer ${isActive
+                      ? "bg-[#001743] text-white font-bold shadow-xs"
+                      : "text-slate-600 hover:text-[#001743] hover:bg-slate-100 font-semibold"
+                      }`}
+                  >
+                    <Icon size={14} />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+
+          {/* Active Tab Main Content (Component Scroll Container - No Page Scroll Needed) */}
+          <main className="min-w-0">
+            <SigningSetupNotice />
+            {/* Tab Body Render with Component Scroll */}
+            <div className="rounded-[28px] border border-[rgba(0,23,67,0.08)] bg-white p-4 sm:p-5 shadow-xs max-h-[calc(100vh-175px)] overflow-y-auto overscroll-contain custom-profile-scroll">
+              {activeTab === "overview" && (
+                <OverviewTab
+                  user={user}
+                  profile={profile}
+                  walletBalance={availableBalance}
+                  isEkycVerified={isEkycVerified}
+                  onNavigateTab={handleTabChange}
+                  addToast={addToast}
+                />
+              )}
+              {activeTab === "ekyc" && (
+                <EkycTab
+                  kycStatus={kycStatus}
+                  kycHistory={kycHistory}
+                  isVerified={isEkycVerified}
+                  loading={loadingKyc}
+                  onRefresh={fetchKyc}
+                  addToast={addToast}
+                />
+              )}
+              {activeTab === "auctions" && (
+                <OwnedSimsTab
+                  isEkycVerified={isEkycVerified}
+                  addToast={addToast}
+                  onNavigateToEkyc={() => handleTabChange("ekyc")}
+                />
+              )}
+              {activeTab === "bids" && (
+                <BidsTab addToast={addToast} onNavigateTab={handleTabChange} />
+              )}
+              {activeTab === "settlements" && (
+                <SettlementsTab
+                  addToast={addToast}
+                  onOpenDeposit={() => setDepositModalOpen(true)}
+                />
+              )}
+              {activeTab === "transactions" && (
+                <TransactionsTab
+                  onOpenDeposit={() => setDepositModalOpen(true)}
+                  onOpenWithdraw={() => setWithdrawModalOpen(true)}
+                  addToast={addToast}
+                  refreshTrigger={walletRefreshKey}
+                />
+              )}
+              {activeTab === "contracts" && <ContractsTab addToast={addToast} />}
+              {activeTab === "settings" && (
+                <SettingsTab user={user} profile={profile} addToast={addToast} />
+              )}
+            </div>
+          </main>
         </div>
       </div>
 
-      {/* ═══════════════════════════════════════════════════════════
-          3. MAIN CONTENT CONTAINER (Modular Tab Routing)
-      ═══════════════════════════════════════════════════════════ */}
-      <main className="container" style={{ maxWidth: 1180, margin: "0 auto", padding: "28px 20px 60px" }}>
-        {activeTab === "overview" && (
-          <OverviewTab
-            user={user}
-            profile={profile}
-            walletBalance={availableBalance}
-            isEkycVerified={isEkycVerified}
-            onNavigateTab={setActiveTab}
-            addToast={addToast}
-          />
-        )}
-        {activeTab === "ekyc" && (
-          <EkycTab
-            kycStatus={kycStatus}
-            kycHistory={kycHistory}
-            isVerified={isEkycVerified}
-            loading={loadingKyc}
-            onRefresh={fetchKyc}
-            addToast={addToast}
-          />
-        )}
-        {activeTab === "auctions" && (
-          <OwnedSimsTab
-            isEkycVerified={isEkycVerified}
-            addToast={addToast}
-            onNavigateToEkyc={() => setActiveTab("ekyc")}
-          />
-        )}
-        {activeTab === "bids" && <BidsTab addToast={addToast} />}
-        {activeTab === "transactions" && (
-          <TransactionsTab
-            onOpenDeposit={() => setDepositModalOpen(true)}
-            onOpenWithdraw={() => setWithdrawModalOpen(true)}
-            addToast={addToast}
-            refreshTrigger={walletRefreshKey}
-          />
-        )}
-        {activeTab === "contracts" && <ContractsTab addToast={addToast} />}
-        {activeTab === "settings" && (
-          <SettingsTab user={user} profile={profile} addToast={addToast} />
-        )}
-      </main>
+      <style jsx global>{`
+        .custom-profile-scroll {
+          scrollbar-width: thin;
+          scrollbar-color: #cbd5e1 transparent;
+        }
+        .custom-profile-scroll::-webkit-scrollbar {
+          width: 6px;
+        }
+        .custom-profile-scroll::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        .custom-profile-scroll::-webkit-scrollbar-thumb {
+          background-color: #cbd5e1;
+          border-radius: 9999px;
+        }
+        .custom-profile-scroll::-webkit-scrollbar-thumb:hover {
+          background-color: #94a3b8;
+        }
+      `}</style>
     </div>
+  );
+}
+
+export default function ProfilePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#F7F8FD] flex items-center justify-center text-sm text-slate-500">
+          Đang tải hồ sơ tài khoản...
+        </div>
+      }
+    >
+      <ProfilePageInner />
+    </Suspense>
   );
 }

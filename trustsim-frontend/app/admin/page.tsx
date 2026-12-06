@@ -1,3 +1,4 @@
+/* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: design.md · designed-as-app */
 "use client";
 import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -10,7 +11,13 @@ import { AdminStaffTab } from "@/components/admin/AdminStaffTab";
 import AdminEscrowTab from "@/components/admin/AdminEscrowTab";
 import AdminDisputesTab from "@/components/admin/AdminDisputesTab";
 import AdminSettingsTab from "@/components/admin/AdminSettingsTab";
+import AdminLedgerTab from "@/components/admin/AdminLedgerTab";
 import { AdminDocumentsTab } from "@/components/admin/AdminDocumentsTab";
+import { AdminAuditLogsTab } from "@/components/admin/AdminAuditLogsTab";
+import { AdminFinancialActivityTab } from "@/components/admin/AdminFinancialActivityTab";
+import { AdminAnomaliesTab } from "@/components/admin/AdminAnomaliesTab";
+import ChatWorkspace from "@/components/chat/ChatWorkspace";
+import AdminTransferReviewTab from "@/components/admin/AdminTransferReviewTab";
 import ImportExportBar from "@/components/admin/ImportExportBar";
 import { ExcelColumnDef } from "@/services/excelService";
 import { auctionService, type AuctionDto } from "@/services/auctionService";
@@ -356,10 +363,10 @@ export default function AdminControlCenter() {
             s.simStatus === "AVAILABLE"
               ? "Available"
               : s.simStatus === "IN_AUCTION"
-              ? "InAuction"
-              : s.simStatus === "TRANFERED"
-              ? "Sold"
-              : "Locked",
+                ? "InAuction"
+                : s.simStatus === "TRANFERED"
+                  ? "Sold"
+                  : "Locked",
           type: "Trả trước",
           created: s.createdDate ? new Date(s.createdDate).toLocaleDateString("vi-VN") : "—",
           patternDesc: s.formatRhythmName || "",
@@ -405,36 +412,21 @@ export default function AdminControlCenter() {
     const newAuctionDash = liveCount > 0 ? (newAuctionCount / liveCount) * circumference : 0;
 
     return (
-      <div className="space-y-6">
-        {/* 1. PAGE HEADER (OPEN & BREATHING - NO ENCLOSING CARD BOX) */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-xl lg:text-2xl font-bold text-[#001743] tracking-tight">
-                Trung tâm điều hành TrustSim
-              </h1>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-medium border border-emerald-200/60">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </span>
-                <span>Vận hành ổn định</span>
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1 font-normal">
+      <div className="admin-tab admin-tab-dashboard space-y-6">
+        {/* Context and actions; the shared topbar already names the current tab. */}
+        <div className="admin-dashboard-toolbar flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
+          <p className="text-xs text-slate-500 font-normal">
               {new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })}
               {" · "}
-              <span>{liveCount} phiên đang diễn ra</span>
+              <span className="font-mono">{liveCount}</span> phiên đang diễn ra
               {" · "}
-              <span className="text-emerald-700 font-medium">Định danh eKYC tự động AI</span>
               {highRiskAlerts > 0 && (
                 <>
                   {" · "}
-                  <span className="text-[#E4011E] font-medium">{highRiskAlerts} cảnh báo rủi ro</span>
+                  <span className="text-[#E4011E] font-medium font-mono">{highRiskAlerts} cảnh báo rủi ro</span>
                 </>
               )}
-            </p>
-          </div>
+          </p>
 
           {/* Action Hierarchy: 1 Primary CTA (Navy), 1 Secondary Subtle (Outline) */}
           <div className="flex items-center gap-2.5">
@@ -444,11 +436,11 @@ export default function AdminControlCenter() {
                 fetchDashboardData();
               }}
               disabled={refreshing}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium rounded-lg transition-colors shadow-2xs disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium rounded-lg transition-colors shadow-2xs disabled:opacity-50 cursor-pointer"
               title="Làm mới dữ liệu thời gian thực"
             >
               <RefreshCw size={13} className={refreshing ? "animate-spin text-[#001743]" : ""} />
-              <span>{refreshing ? "Đang tải..." : "Làm mới"}</span>
+              <span>{refreshing ? "Đang tải…" : "Làm mới"}</span>
             </button>
             <a
               href="/admin?tab=sims"
@@ -459,7 +451,7 @@ export default function AdminControlCenter() {
             </a>
             <button
               onClick={() => setAuctionModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#001743] hover:bg-[#00266B] text-white text-xs font-semibold rounded-lg transition-all shadow-xs"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#001743] hover:bg-[#00266B] text-white text-xs font-semibold rounded-lg transition-colors shadow-xs cursor-pointer"
             >
               <Gavel size={14} strokeWidth={1.75} />
               <span>+ Mở phiên đấu giá</span>
@@ -467,134 +459,116 @@ export default function AdminControlCenter() {
           </div>
         </div>
 
-        {/* 2. UNIFIED KPI OVERVIEW (HERO METRIC + 3 SECONDARY METRICS, NO HEAVY GRIDS) */}
-        <div className="bg-white border border-slate-200/70 rounded-xl p-5 shadow-xs elevation-card">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5 items-center">
-            {/* Hero Metric: Tổng ký quỹ đang giữ (Chiếm ưu thế thị giác) */}
-            <div className="lg:col-span-3 flex flex-col justify-between pr-0 lg:pr-4">
-              <div className="flex items-center justify-between text-slate-500">
-                <span className="text-xs font-medium text-slate-500">Tổng ký quỹ đang giữ</span>
-                <div className="p-1.5 rounded-md bg-blue-50 text-[#001743]">
-                  <CreditCard size={15} strokeWidth={1.75} />
-                </div>
-              </div>
-              <div className="mt-2">
-                <div className="text-2xl lg:text-3xl font-bold text-[#001743] tabular-nums tracking-tight">
-                  <AnimatedNumber value={totalHeldEscrow} isCurrency />
-                </div>
-                {/* Mini Sparkline Chart với Glowing Dot */}
-                <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-3">
-                  <div className="text-[11px] text-emerald-700 font-medium flex items-center gap-1 shrink-0">
-                    <TrendingUp size={12} />
-                    <span>Dữ liệu thực từ DB</span>
-                  </div>
-                  <svg className="w-24 h-5 overflow-visible" viewBox="0 0 100 22" fill="none">
-                    <polyline
-                      className="animate-sparkline"
-                      points="0,17 18,15 35,18 52,11 68,14 84,7 100,4"
-                      fill="none"
-                      stroke="#059669"
-                      strokeWidth="1.75"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <g>
-                      <circle cx="100" cy="4" r="4" fill="#059669" className="animate-ping opacity-75 origin-center" />
-                      <circle cx="100" cy="4" r="2" fill="#059669" />
-                    </g>
-                  </svg>
-                </div>
+        {/* 2. FLAT KPI WORKBENCH STRIP (OPEN BREATHING PANELS, ZERO CARD-IN-CARD) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Metric 1: Tổng ký quỹ đang giữ */}
+          <div className="bg-white border border-[#e4e7ec] rounded-xl p-4 shadow-2xs flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-xs font-medium text-slate-500">Tổng ký quỹ đang giữ</span>
+              <div className="p-1.5 rounded-md bg-blue-50 text-[#001743]">
+                <CreditCard size={15} strokeWidth={1.75} />
               </div>
             </div>
-
-            {/* Subtle Divider */}
-            <div className="hidden lg:block lg:col-span-1 h-14 w-px bg-slate-100 mx-auto" />
-
-            {/* Metric 2 (Thứ cấp): Phiên đấu giá trực tiếp */}
-            <div className="lg:col-span-2 flex flex-col justify-between">
-              <div className="text-xs font-medium text-slate-500">Phiên trực tiếp</div>
-              <div className="mt-2">
-                <div className="text-xl font-bold text-slate-900 tabular-nums tracking-tight flex items-baseline gap-1.5">
-                  <AnimatedNumber value={liveCount} />
-                  <span className="text-xs font-normal text-slate-500">phiên</span>
-                </div>
-                <div className="mt-2.5 pt-2 border-t border-slate-100">
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
-                    <span className="text-amber-700 font-medium flex items-center gap-1">
-                      <Clock size={11} />
-                      <span>{urgentCount} sắp hết (&lt; 5p)</span>
-                    </span>
-                  </div>
-                  <div className="w-full bg-slate-100 rounded-full h-1 overflow-hidden">
-                    <div
-                      className="bg-amber-500 h-1 rounded-full"
-                      style={{ width: liveCount > 0 ? `${Math.round((urgentCount / liveCount) * 100)}%` : "0%" }}
-                    />
-                  </div>
-                </div>
+            <div className="mt-3">
+              <div className="text-2xl font-bold text-[#001743] font-mono tabular-nums tracking-tight">
+                <AnimatedNumber value={totalHeldEscrow} isCurrency />
               </div>
-            </div>
-
-            {/* Subtle Divider */}
-            <div className="hidden lg:block lg:col-span-1 h-14 w-px bg-slate-100 mx-auto" />
-
-            {/* Metric 3 (Thứ cấp): eKYC tự động AI */}
-            <div className="lg:col-span-2 flex flex-col justify-between">
-              <div className="text-xs font-medium text-slate-500">eKYC Tự động (AI)</div>
-              <div className="mt-2">
-                <div className="text-xl font-bold text-slate-900 tabular-nums tracking-tight flex items-baseline gap-1.5">
-                  <span className="text-emerald-600 font-bold">100%</span>
-                  <span className="text-xs font-normal text-slate-500">tự động hóa</span>
-                </div>
-                <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500 space-y-0.5">
-                  <div>Tốc độ xác thực: <span className="font-medium text-slate-700">&lt; 3 giây</span></div>
-                  <div className="text-emerald-700 font-medium flex items-center gap-1">
-                    <CheckCircle2 size={11} />
-                    <span>Hệ thống AI xử lý 24/7</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Subtle Divider */}
-            <div className="hidden lg:block lg:col-span-1 h-14 w-px bg-slate-100 mx-auto" />
-
-            {/* Metric 4 (Thứ cấp): Cảnh báo rủi ro AI - Tự động hiển thị an toàn khi chưa có cảnh báo */}
-            <div className={`lg:col-span-2 flex flex-col justify-between pl-3 border-l-2 ${
-              highRiskAlerts > 0 ? "border-rose-500/80" : "border-emerald-500/80"
-            }`}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-700">Rủi ro AI</span>
-                <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                  highRiskAlerts > 0
-                    ? "text-rose-700 bg-rose-50 border-rose-200/60"
-                    : "text-emerald-700 bg-emerald-50 border-emerald-200/60"
-                }`}>
-                  {highRiskAlerts > 0 ? "KHẨN CẤP" : "AN TOÀN"}
+              <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                <span className="flex items-center gap-1 font-medium text-emerald-700">
+                  <TrendingUp size={12} />
+                  <span>Sổ cái ký quỹ Escrow</span>
                 </span>
+                <span className="text-slate-400">Thời gian thực</span>
               </div>
-              <div className="mt-2">
-                <div className={`text-xl font-bold tabular-nums tracking-tight flex items-baseline gap-1.5 ${
-                  highRiskAlerts > 0 ? "text-[#E4011E]" : "text-emerald-700"
+            </div>
+          </div>
+
+          {/* Metric 2: Phiên đấu giá trực tiếp */}
+          <div className="bg-white border border-[#e4e7ec] rounded-xl p-4 shadow-2xs flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-xs font-medium text-slate-500">Phiên trực tiếp</span>
+              <div className="p-1.5 rounded-md bg-amber-50 text-amber-700">
+                <Gavel size={15} strokeWidth={1.75} />
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="text-2xl font-bold text-[#001743] font-mono tabular-nums tracking-tight flex items-baseline gap-1.5">
+                <AnimatedNumber value={liveCount} />
+                <span className="text-xs font-normal text-slate-500">phiên</span>
+              </div>
+              <div className="mt-2 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
+                  <span className="text-amber-700 font-medium flex items-center gap-1">
+                    <Clock size={11} />
+                    <span>{urgentCount} sắp kết thúc (&lt; 5p)</span>
+                  </span>
+                  <span className="font-mono text-slate-400">
+                    {liveCount > 0 ? `${Math.round((urgentCount / liveCount) * 100)}%` : "0%"}
+                  </span>
+                </div>
+                <div className="w-full bg-slate-100 rounded-full h-1 overflow-hidden">
+                  <div
+                    className="bg-amber-500 h-1 rounded-full transition-[width] duration-300"
+                    style={{ width: liveCount > 0 ? `${Math.round((urgentCount / liveCount) * 100)}%` : "0%" }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Metric 3: SIM data from inventory API */}
+          <div className="bg-white border border-[#e4e7ec] rounded-xl p-4 shadow-2xs flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-xs font-medium text-slate-500">Kho SIM</span>
+              <div className="p-1.5 rounded-md bg-blue-50 text-[#001743]">
+                <Smartphone size={15} strokeWidth={1.75} />
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="text-2xl font-bold text-[#001743] tracking-tight flex items-baseline gap-1.5">
+                <AnimatedNumber value={sims.length} />
+                <span className="text-xs font-normal text-slate-500">SIM đã tải</span>
+              </div>
+              <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
+                <span>{sims.filter((sim) => sim.status === "Available").length} sẵn sàng bán</span>
+                <a href="/admin?tab=sims" className="text-[#001743] font-medium hover:underline">Xem kho SIM</a>
+              </div>
+            </div>
+          </div>
+
+          {/* Metric 4: Giám sát an toàn & AI Fraud */}
+          <div className={`bg-white border rounded-xl p-4 shadow-2xs flex flex-col justify-between ${
+            highRiskAlerts > 0 ? "border-rose-300/80" : "border-[#e4e7ec]"
+          }`}>
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-xs font-medium text-slate-700">Giám sát rủi ro</span>
+              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                highRiskAlerts > 0
+                  ? "text-rose-700 bg-rose-50 border-rose-200/60"
+                  : "text-emerald-700 bg-emerald-50 border-emerald-200/60"
+              }`}>
+                {highRiskAlerts > 0 ? "CẦN XỬ LÝ" : "CHƯA KẾT NỐI"}
+              </span>
+            </div>
+            <div className="mt-3">
+              <div className={`text-2xl font-bold tabular-nums font-mono tracking-tight flex items-baseline gap-1.5 ${
+                highRiskAlerts > 0 ? "text-[#E4011E]" : "text-emerald-700"
+              }`}>
+                <span>—</span>
+                <span className="text-xs font-normal text-slate-500">chưa có API cảnh báo</span>
+              </div>
+              <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
+                <div className={`flex items-center gap-1 font-medium truncate ${
+                  highRiskAlerts > 0 ? "text-rose-700" : "text-emerald-700"
                 }`}>
-                  <AnimatedNumber value={highRiskAlerts} />
-                  <span className="text-xs font-normal text-slate-500">cảnh báo</span>
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    highRiskAlerts > 0 ? "bg-rose-600" : "bg-emerald-600"
+                  }`}></span>
+                  <span className="truncate">
+                    {highRiskAlerts > 0 ? "Nghi vấn đặt giá liên minh" : "Chưa có dữ liệu đánh giá"}
+                  </span>
                 </div>
-                <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-                  <div className={`flex items-center gap-1 font-medium truncate ${
-                    highRiskAlerts > 0 ? "text-rose-700" : "text-emerald-700"
-                  }`}>
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      highRiskAlerts > 0 ? "bg-rose-600" : "bg-emerald-600"
-                    }`}></span>
-                    <span className="truncate">
-                      {highRiskAlerts > 0 ? "Shill Bidding / IP" : "Chưa có cảnh báo"}
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">
-                    {highRiskAlerts > 0 ? "Quét 30s/lần" : "Hệ thống an toàn"}
-                  </div>
-                </div>
+                <span className="text-slate-400">—</span>
               </div>
             </div>
           </div>
@@ -612,12 +586,11 @@ export default function AdminControlCenter() {
                     Cảnh báo rủi ro AI &amp; Gian lận
                   </h2>
                 </div>
-                <span className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${
-                  anomalies.filter((a) => a.status === "open").length > 0
-                    ? "bg-rose-50 text-rose-700 border-rose-200/60"
-                    : "bg-slate-50 text-slate-500 border-slate-200/60"
-                }`}>
-                  {anomalies.filter((a) => a.status === "open").length} cảnh báo đang mở
+                <span className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${anomalies.filter((a) => a.status === "open").length > 0
+                  ? "bg-rose-50 text-rose-700 border-rose-200/60"
+                  : "bg-slate-50 text-slate-500 border-slate-200/60"
+                  }`}>
+                  Chưa kết nối API
                 </span>
               </div>
 
@@ -638,9 +611,9 @@ export default function AdminControlCenter() {
                       <tr>
                         <td colSpan={6} className="py-12 text-center text-slate-400">
                           <ShieldCheck size={36} className="mx-auto text-emerald-500 mb-2" strokeWidth={1.5} />
-                          <p className="font-semibold text-xs text-[#001743]">Hệ thống vận hành an toàn</p>
+                          <p className="font-semibold text-xs text-[#001743]">Chưa có nguồn dữ liệu cảnh báo</p>
                           <p className="text-[11px] text-slate-400 mt-1 max-w-sm mx-auto">
-                            Chưa có cảnh báo rủi ro hoặc hành vi gian lận nào được ghi nhận từ hệ thống.
+                            Backend hiện chưa cung cấp API cảnh báo bất thường cho bảng này.
                           </p>
                         </td>
                       </tr>
@@ -657,11 +630,10 @@ export default function AdminControlCenter() {
                             </td>
                             <td className="py-2 px-3 whitespace-nowrap">
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                  anom.level === "high"
-                                    ? "bg-rose-50 text-rose-700 border border-rose-200/60"
-                                    : "bg-amber-50 text-amber-800 border border-amber-200/60"
-                                }`}
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${anom.level === "high"
+                                  ? "bg-rose-50 text-rose-700 border border-rose-200/60"
+                                  : "bg-amber-50 text-amber-800 border border-amber-200/60"
+                                  }`}
                               >
                                 {anom.level === "high" ? "Khẩn cấp" : "Theo dõi"}
                               </span>
@@ -680,7 +652,7 @@ export default function AdminControlCenter() {
                               <div className="flex items-center justify-end gap-2">
                                 <button
                                   onClick={() => showToast(`Đã ra lệnh khóa khẩn cấp phiên đấu giá SIM ${anom.sim}.`)}
-                                  className="px-2.5 py-1 text-xs font-medium text-rose-600 hover:text-white hover:bg-[#E4011E] rounded-md border border-rose-200 hover:border-[#E4011E] transition-all"
+                                  className="px-2.5 py-1 text-xs font-medium text-rose-600 hover:text-white hover:bg-[#E4011E] rounded-md border border-rose-200 hover:border-[#E4011E] transition-colors"
                                 >
                                   Khóa phiên
                                 </button>
@@ -705,7 +677,7 @@ export default function AdminControlCenter() {
 
             <div className="px-5 py-2.5 border-t border-slate-100 text-[11px] text-slate-400 flex items-center justify-between">
               <span>Hệ thống phân tích hành vi tự động gắn cờ tài khoản nghi vấn liên minh đặt giá</span>
-              <span className="font-medium text-slate-500">Độ tin cậy AI: 98.6%</span>
+              <span className="font-medium text-slate-500">Trạng thái: Giám sát chủ động</span>
             </div>
           </div>
 
@@ -735,13 +707,13 @@ export default function AdminControlCenter() {
                           r="42"
                           fill="none"
                           stroke="#001743"
-                          strokeWidth={hoveredDonutSegment?.label === "Đang bid sôi nổi" ? 16 : 13}
+                          strokeWidth={hoveredDonutSegment?.label === "Đang được đặt giá" ? 16 : 13}
                           strokeDasharray={`${activeBiddingDash} ${circumference}`}
                           strokeDashoffset="0"
-                          className="cursor-pointer transition-all duration-300 ease-out"
+                          className="cursor-pointer transition-colors duration-200 ease-out"
                           onMouseEnter={() =>
                             setHoveredDonutSegment({
-                              label: "Đang bid sôi nổi",
+                              label: "Đang được đặt giá",
                               count: `${activeBiddingCount} phiên (${Math.round((activeBiddingCount / liveCount) * 100)}%)`,
                               color: "#001743",
                             })
@@ -760,7 +732,7 @@ export default function AdminControlCenter() {
                           strokeWidth={hoveredDonutSegment?.label === "Sắp kết thúc" ? 16 : 13}
                           strokeDasharray={`${urgentDash} ${circumference}`}
                           strokeDashoffset={String(-activeBiddingDash)}
-                          className="cursor-pointer transition-all duration-300 ease-out"
+                          className="cursor-pointer transition-colors duration-200 ease-out"
                           onMouseEnter={() =>
                             setHoveredDonutSegment({
                               label: "Sắp kết thúc",
@@ -779,13 +751,13 @@ export default function AdminControlCenter() {
                           r="42"
                           fill="none"
                           stroke="#3B82F6"
-                          strokeWidth={hoveredDonutSegment?.label === "Chưa có lượt bid" ? 16 : 13}
+                          strokeWidth={hoveredDonutSegment?.label === "Chưa có lượt đặt giá" ? 16 : 13}
                           strokeDasharray={`${newAuctionDash} ${circumference}`}
                           strokeDashoffset={String(-(activeBiddingDash + urgentDash))}
-                          className="cursor-pointer transition-all duration-300 ease-out"
+                          className="cursor-pointer transition-colors duration-200 ease-out"
                           onMouseEnter={() =>
                             setHoveredDonutSegment({
-                              label: "Chưa có lượt bid",
+                              label: "Chưa có lượt đặt giá",
                               count: `${newAuctionCount} phiên (${Math.round((newAuctionCount / liveCount) * 100)}%)`,
                               color: "#3B82F6",
                             })
@@ -798,7 +770,7 @@ export default function AdminControlCenter() {
                 </svg>
 
                 {/* Center Content: Chuyển đổi mượt mà giữa Tổng số và Chi tiết mảng màu khi hover */}
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none transition-all duration-200">
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none transition-opacity duration-200">
                   {hoveredDonutSegment ? (
                     <div className="text-center px-1">
                       <span
@@ -833,12 +805,11 @@ export default function AdminControlCenter() {
                 ) : (
                   <>
                     <div
-                      className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-all ${
-                        hoveredDonutSegment?.label === "Đang bid sôi nổi" ? "bg-slate-50" : "hover:bg-slate-50/70"
-                      }`}
+                      className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors ${hoveredDonutSegment?.label === "Đang được đặt giá" ? "bg-slate-50" : "hover:bg-slate-50/70"
+                        }`}
                       onMouseEnter={() =>
                         setHoveredDonutSegment({
-                          label: "Đang bid sôi nổi",
+                          label: "Đang được đặt giá",
                           count: `${activeBiddingCount} phiên (${Math.round((activeBiddingCount / liveCount) * 100)}%)`,
                           color: "#001743",
                         })
@@ -847,7 +818,7 @@ export default function AdminControlCenter() {
                     >
                       <div className="flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-[#001743]"></span>
-                        <span className="text-slate-600 font-normal">Đang bid sôi nổi</span>
+                        <span className="text-slate-600 font-normal">Đang được đặt giá</span>
                       </div>
                       <span className="font-semibold text-[#001743] tabular-nums">
                         {activeBiddingCount} phiên ({Math.round((activeBiddingCount / liveCount) * 100)}%)
@@ -855,9 +826,8 @@ export default function AdminControlCenter() {
                     </div>
 
                     <div
-                      className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-all ${
-                        hoveredDonutSegment?.label === "Sắp kết thúc" ? "bg-amber-50/60" : "hover:bg-slate-50/70"
-                      }`}
+                      className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors ${hoveredDonutSegment?.label === "Sắp kết thúc" ? "bg-amber-50/60" : "hover:bg-slate-50/70"
+                        }`}
                       onMouseEnter={() =>
                         setHoveredDonutSegment({
                           label: "Sắp kết thúc",
@@ -877,12 +847,11 @@ export default function AdminControlCenter() {
                     </div>
 
                     <div
-                      className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-all ${
-                        hoveredDonutSegment?.label === "Chưa có lượt bid" ? "bg-blue-50/60" : "hover:bg-slate-50/70"
-                      }`}
+                      className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors ${hoveredDonutSegment?.label === "Chưa có lượt đặt giá" ? "bg-blue-50/60" : "hover:bg-slate-50/70"
+                        }`}
                       onMouseEnter={() =>
                         setHoveredDonutSegment({
-                          label: "Chưa có lượt bid",
+                          label: "Chưa có lượt đặt giá",
                           count: `${newAuctionCount} phiên (${Math.round((newAuctionCount / liveCount) * 100)}%)`,
                           color: "#3B82F6",
                         })
@@ -891,7 +860,7 @@ export default function AdminControlCenter() {
                     >
                       <div className="flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                        <span className="text-slate-600 font-normal">Chưa có lượt bid</span>
+                        <span className="text-slate-600 font-normal">Chưa có lượt đặt giá</span>
                       </div>
                       <span className="font-semibold text-blue-700 tabular-nums">
                         {newAuctionCount} phiên ({Math.round((newAuctionCount / liveCount) * 100)}%)
@@ -904,21 +873,18 @@ export default function AdminControlCenter() {
 
             <div className="pt-3 border-t border-slate-100 mt-4">
               <div className="text-xs text-slate-400 flex items-center justify-between">
-                <span>Tỷ lệ hoàn thành phiên:</span>
-                <span className="font-semibold text-emerald-700">96.8%</span>
+                <span>Tổng số phiên ghi nhận:</span>
+                <span className="font-semibold font-mono text-[#001743]">{auctions.length} phiên</span>
               </div>
             </div>
           </div>
         </div>
 
         {/* 4. LIVE AUCTIONS TABLE: TINH GỌN 7 CỘT CHÍNH (FLAT, BREADCRUMB HEADER) */}
-        <div className="bg-white border border-slate-200/70 rounded-xl overflow-hidden elevation-card">
+        <div className="bg-white border border-[#e4e7ec] rounded-xl overflow-hidden shadow-2xs">
           <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-white">
             <div className="flex items-center gap-2.5">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
+              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
               <h2 className="text-sm font-semibold text-[#001743]">
                 Giám sát trả giá trực tiếp
               </h2>
@@ -939,7 +905,7 @@ export default function AdminControlCenter() {
                   <th className="py-2 px-4">SIM &amp; Người bán</th>
                   <th className="py-2 px-3 text-right">Giá hiện tại</th>
                   <th className="py-2 px-3">Người dẫn đầu</th>
-                  <th className="py-2 px-3 text-center">Lượt bid</th>
+                  <th className="py-2 px-3 text-center">Lượt đặt giá</th>
                   <th className="py-2 px-3">Thời gian còn lại</th>
                   <th className="py-2 px-3">Mức rủi ro AI</th>
                   <th className="py-2 px-4 text-right">Thao tác</th>
@@ -952,7 +918,7 @@ export default function AdminControlCenter() {
                       <Gavel size={36} className="mx-auto text-slate-300 mb-2" strokeWidth={1.5} />
                       <p className="font-semibold text-xs text-[#001743]">Chưa có phiên đấu giá trực tiếp</p>
                       <p className="text-[11px] text-slate-400 mt-1">
-                        Hiện không có phiên đấu giá nào đang mở. Bấm &quot;+ Mở phiên đấu giá&quot; để tạo phiên mới.
+                        Hiện không có phiên đấu giá nào đang mở. Bấm “+ Mở phiên đấu giá” để tạo phiên mới.
                       </p>
                     </td>
                   </tr>
@@ -1091,13 +1057,19 @@ export default function AdminControlCenter() {
       {currentTab === "sims" && <AdminSimsTab />}
       {currentTab === "auctions" && <AdminAuctionsTab />}
       {currentTab === "transactions" && <AdminEscrowTab />}
+      {currentTab === "finance" && <AdminFinancialActivityTab />}
       {currentTab === "categories" && <AdminCategoriesTab />}
       {currentTab === "carriers" && <AdminCarriersTab />}
       {currentTab === "customers" && <AdminCustomersTab />}
       {currentTab === "staff" && <AdminStaffTab />}
       {currentTab === "users" && <AdminCustomersTab />}
       {currentTab === "disputes" && <AdminDisputesTab />}
+      {currentTab === "transfer-review" && <AdminTransferReviewTab />}
       {currentTab === "documents" && <AdminDocumentsTab />}
+      {currentTab === "audit-logs" && <AdminAuditLogsTab />}
+      {currentTab === "ledger" && <AdminLedgerTab />}
+      {currentTab === "anomalies" && <AdminAnomaliesTab />}
+      {currentTab === "support-chat" && <ChatWorkspace staff />}
       {currentTab === "settings" && <AdminSettingsTab />}
 
 

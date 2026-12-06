@@ -1,6 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
+import { FileText } from "lucide-react";
 import { walletService } from "@/services/walletService";
-import { WalletTransactionDto, WalletTransactionType, TransactionStatus } from "@/types/wallet";
+import { UnifiedWalletTransactionDto } from "@/types/wallet";
+import { SortOrder, WalletTransactionSortBy } from "@/types/common";
 import { ToastMessage } from "@/components/ui/Toast";
 import { ProfileIcons as Icons } from "./ProfileIcons";
 
@@ -17,23 +20,33 @@ export default function TransactionsTab({
   addToast,
   refreshTrigger,
 }: TransactionsTabProps) {
-  const [transactions, setTransactions] = useState<WalletTransactionDto[]>([]);
+  const [transactions, setTransactions] = useState<UnifiedWalletTransactionDto[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [pageIndex, setPageIndex] = useState<number>(1);
   const [totalPages, setTotalPages] = useState<number>(1);
-  const [filterType, setFilterType] = useState<string>("ALL");
-  const [filterStatus, setFilterStatus] = useState<string>("ALL");
+  const [sourceFilter, setSourceFilter] = useState<"ALL" | "WALLET" | "AUCTION" | "AUCTION_DEPOSIT" | "ESCROW" | "COMPENSATION">("ALL");
+  const [directionFilter, setDirectionFilter] = useState<"ALL" | "CREDIT" | "DEBIT" | "LOCK">("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "PENDING" | "SUCCESS" | "FAILED">("ALL");
+  const [keyword, setKeyword] = useState("");
+  const [debouncedKeyword, setDebouncedKeyword] = useState("");
+  const [minAmount, setMinAmount] = useState("");
+  const [maxAmount, setMaxAmount] = useState("");
+  const [sortOrder, setSortOrder] = useState<SortOrder>(SortOrder.Desc);
 
-  const loadTransactions = async () => {
+  const loadTransactions = useCallback(async () => {
     setLoading(true);
     try {
-      const typeParam = filterType !== "ALL" ? (filterType as WalletTransactionType) : undefined;
-      const statusParam = filterStatus !== "ALL" ? (filterStatus as TransactionStatus) : undefined;
-      const res = await walletService.getTransactions({
+      const res = await walletService.getStatement({
         pageIndex,
         pageSize: 15,
-        type: typeParam,
-        status: statusParam,
+        sourceType: sourceFilter !== "ALL" ? sourceFilter : undefined,
+        direction: directionFilter !== "ALL" ? directionFilter : undefined,
+        status: statusFilter !== "ALL" ? statusFilter : undefined,
+        keyword: debouncedKeyword || undefined,
+        minAmount: minAmount ? Number(minAmount) : undefined,
+        maxAmount: maxAmount ? Number(maxAmount) : undefined,
+        sortBy: WalletTransactionSortBy.CreatedAt,
+        sortOrder,
       });
       setTransactions(res.items || []);
       setTotalPages(res.totalPages || 1);
@@ -46,15 +59,21 @@ export default function TransactionsTab({
     } finally {
       setLoading(false);
     }
-  };
+  }, [sourceFilter, directionFilter, statusFilter, debouncedKeyword, minAmount, maxAmount, sortOrder, pageIndex, addToast]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedKeyword(keyword.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [keyword]);
 
   useEffect(() => {
     loadTransactions();
-  }, [pageIndex, filterType, filterStatus, refreshTrigger]);
+  }, [loadTransactions, refreshTrigger]);
 
-  const getStatusBadge = (status: TransactionStatus) => {
+  const getStatusBadge = (status: string) => {
     switch (status) {
       case "COMPLETED":
+      case "SUCCESS":
         return { text: "Hoàn tất", bg: "#F0FDF4", color: "#16A34A", border: "#BBF7D0" };
       case "PENDING":
         return { text: "Đang xử lý", bg: "#FEF9C3", color: "#A16207", border: "#FEF08A" };
@@ -67,248 +86,269 @@ export default function TransactionsTab({
     }
   };
 
-  const getTypeLabel = (type: WalletTransactionType) => {
+  const getTypeLabel = (type: string) => {
     switch (type) {
       case "TOP_UP":
         return "Nạp tiền VietQR SePay";
       case "WITHDRAW":
         return "Rút tiền về ngân hàng";
+      case "AUCTION_DEPOSIT_LOCK":
+        return "Khóa cọc đấu giá";
+      case "AUCTION_PROGRESSIVE_DEPOSIT_LOCK":
+        return "Khóa cọc bổ sung";
+      case "AUCTION_DEPOSIT_RELEASED":
+        return "Hoàn cọc đấu giá";
+      case "AUCTION_DEPOSIT_FORFEITED":
+        return "Tịch thu cọc vi phạm";
+      case "AUCTION_COMPENSATION":
+        return "Tiền bồi thường đấu giá";
+      case "ESCROW_HOLD":
+        return "Tạm giữ tiền Escrow";
+      case "ESCROW_REFUNDED":
+        return "Hoàn tiền Escrow";
+      case "SELLER_PAYOUT":
+        return "Thanh toán cho người bán";
+      case "PENALTY":
+        return "Khấu trừ tiền phạt";
       default:
         return type;
     }
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* Action Header & Filters */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-        <div>
-          <h2 style={{ fontSize: 18, fontWeight: 800, color: "#001743", margin: 0 }}>
-            Lịch sử biến động số dư ví
-          </h2>
-          <p style={{ fontSize: 12, color: "#6B7280", margin: 0, marginTop: 2 }}>
-            Toàn bộ các giao dịch nạp, rút và biến động số dư tài khoản của bạn
-          </p>
-        </div>
+    <div className="flex flex-col gap-3.5">
+      {/* ── 1. Action Header Toolbar (Compact) ── */}
+      <div className="flex items-center justify-between pb-1 border-b border-slate-100">
+        <span className="text-xs font-bold text-[#001743]">
+          Lịch sử biến động số dư ví
+        </span>
 
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          {/* Filter Type */}
-          <select
-            value={filterType}
-            onChange={(e) => {
-              setFilterType(e.target.value);
-              setPageIndex(1);
-            }}
-            style={{
-              padding: "7px 12px",
-              fontSize: 12.5,
-              fontWeight: 600,
-              borderRadius: 6,
-              border: "1px solid #D1D5DB",
-              background: "#FFFFFF",
-              color: "#374151",
-              outline: "none",
-            }}
-          >
-            <option value="ALL">Tất cả loại giao dịch</option>
-            <option value="TOP_UP">Nạp tiền</option>
-            <option value="WITHDRAW">Rút tiền</option>
-          </select>
-
-          {/* Filter Status */}
-          <select
-            value={filterStatus}
-            onChange={(e) => {
-              setFilterStatus(e.target.value);
-              setPageIndex(1);
-            }}
-            style={{
-              padding: "7px 12px",
-              fontSize: 12.5,
-              fontWeight: 600,
-              borderRadius: 6,
-              border: "1px solid #D1D5DB",
-              background: "#FFFFFF",
-              color: "#374151",
-              outline: "none",
-            }}
-          >
-            <option value="ALL">Tất cả trạng thái</option>
-            <option value="COMPLETED">Hoàn tất</option>
-            <option value="PENDING">Đang xử lý</option>
-            <option value="FAILED">Thất bại</option>
-            <option value="CANCELLED">Đã hủy</option>
-          </select>
-
-          {/* Action Buttons */}
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onOpenDeposit}
-            className="btn-red"
-            style={{ padding: "7px 14px", fontSize: 12.5, borderRadius: 6, display: "flex", alignItems: "center", gap: 4 }}
+            className="rounded-full bg-[#001743] hover:bg-[#0A2558] text-white px-3.5 py-1 text-xs font-bold inline-flex items-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer"
           >
-            <Icons.Plus size={15} /> Nạp tiền
+            <Icons.Plus size={12} />
+            <span>Nạp tiền</span>
           </button>
           <button
             type="button"
             onClick={onOpenWithdraw}
-            className="btn-outline"
-            style={{ padding: "7px 14px", fontSize: 12.5, borderRadius: 6, display: "flex", alignItems: "center", gap: 4 }}
+            className="rounded-full bg-white hover:bg-slate-50 text-[#001743] border border-slate-200 px-3 py-1 text-xs font-bold inline-flex items-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer"
           >
-            <Icons.ArrowUpRight size={15} /> Rút tiền
+            <Icons.ArrowUpRight size={12} />
+            <span>Rút tiền</span>
           </button>
         </div>
       </div>
 
-      {/* Transaction List Card */}
-      <div style={{ background: "#FFFFFF", border: "1px solid #E5E7EB", borderRadius: 8, overflow: "hidden" }}>
+      {/* ── 2. Filters & Search Box (Compact) ── */}
+      <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 shadow-2xs space-y-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Filter Source */}
+          <select
+            value={sourceFilter}
+            onChange={(e) => {
+              setSourceFilter(e.target.value as typeof sourceFilter);
+              setPageIndex(1);
+            }}
+            aria-label="Lọc nguồn giao dịch"
+            className="rounded-full px-3 py-1 text-xs font-bold border border-slate-200 bg-white text-slate-700 outline-none focus:border-[#001743] transition-colors cursor-pointer shadow-2xs"
+          >
+            <option value="ALL">Tất cả nguồn</option>
+            <option value="WALLET">Nạp / Rút ví</option>
+            <option value="AUCTION">Đấu giá</option>
+            <option value="AUCTION_DEPOSIT">Tiền cọc</option>
+            <option value="ESCROW">Ký quỹ Escrow</option>
+            <option value="COMPENSATION">Bồi thường</option>
+          </select>
+
+          <select
+            value={directionFilter}
+            onChange={(e) => {
+              setDirectionFilter(e.target.value as typeof directionFilter);
+              setPageIndex(1);
+            }}
+            aria-label="Lọc hướng dòng tiền"
+            className="rounded-full px-3 py-1 text-xs font-bold border border-slate-200 bg-white text-slate-700 outline-none focus:border-[#001743] transition-colors cursor-pointer shadow-2xs"
+          >
+            <option value="ALL">Tất cả thu / chi</option>
+            <option value="CREDIT">Cộng tiền (+)</option>
+            <option value="DEBIT">Trừ tiền (-)</option>
+            <option value="LOCK">Khóa giữ cọc</option>
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as typeof statusFilter);
+              setPageIndex(1);
+            }}
+            aria-label="Lọc trạng thái giao dịch"
+            className="rounded-full px-3 py-1 text-xs font-bold border border-slate-200 bg-white text-slate-700 outline-none focus:border-[#001743] transition-colors cursor-pointer shadow-2xs"
+          >
+            <option value="ALL">Tất cả trạng thái</option>
+            <option value="PENDING">Đang xử lý</option>
+            <option value="SUCCESS">Thành công</option>
+            <option value="FAILED">Thất bại</option>
+          </select>
+
+          <select
+            value={sortOrder}
+            onChange={(e) => {
+              setSortOrder(Number(e.target.value) as SortOrder);
+              setPageIndex(1);
+            }}
+            aria-label="Sắp xếp thời gian"
+            className="rounded-full px-3 py-1 text-xs font-bold border border-slate-200 bg-white text-slate-700 outline-none focus:border-[#001743] transition-colors cursor-pointer shadow-2xs ml-auto"
+          >
+            <option value={SortOrder.Desc}>Mới nhất</option>
+            <option value={SortOrder.Asc}>Cũ nhất</option>
+          </select>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5 border-t border-slate-200/60">
+          <input
+            value={keyword}
+            onChange={(e) => {
+              setKeyword(e.target.value);
+              setPageIndex(1);
+            }}
+            placeholder="Tìm theo mã tham chiếu, ghi chú..."
+            className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-800 outline-none focus:border-[#001743] transition-all font-medium shadow-2xs"
+          />
+          <input
+            type="number"
+            min={0}
+            value={minAmount}
+            onChange={(e) => {
+              setMinAmount(e.target.value);
+              setPageIndex(1);
+            }}
+            placeholder="Số tiền tối thiểu (VNĐ)"
+            className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-800 outline-none focus:border-[#001743] transition-all font-medium font-mono tabular-nums shadow-2xs"
+          />
+          <input
+            type="number"
+            min={0}
+            value={maxAmount}
+            onChange={(e) => {
+              setMaxAmount(e.target.value);
+              setPageIndex(1);
+            }}
+            placeholder="Số tiền tối đa (VNĐ)"
+            className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-800 outline-none focus:border-[#001743] transition-all font-medium font-mono tabular-nums shadow-2xs"
+          />
+        </div>
+      </div>
+
+      {/* ── 3. Transaction List Card ── */}
+      <div className="rounded-[28px] border border-slate-100/90 bg-white overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
         {loading ? (
-          <div style={{ padding: 40, textAlign: "center", color: "#6B7280", fontSize: 13 }}>
+          <div className="py-16 text-center text-slate-500 text-xs">
+            <span className="w-5 h-5 border-2 border-[#001743]/30 border-t-[#001743] rounded-full animate-spin inline-block mr-2 align-middle" />
             Đang tải dữ liệu giao dịch...
           </div>
         ) : transactions.length === 0 ? (
-          <div style={{ padding: 40, textAlign: "center", color: "#9CA3AF", fontSize: 13 }}>
-            Không tìm thấy giao dịch nào phù hợp với bộ lọc.
+          <div className="py-16 text-center text-slate-400 text-xs">
+            Không tìm thấy giao dịch nào phù hợp với bộ lọc hiện tại.
           </div>
         ) : (
           <div>
-            {transactions.map((tx) => {
-              const isPlus = tx.walletTransactionType === "TOP_UP" || tx.amount > 0 && tx.walletTransactionType !== "WITHDRAW";
-              const badge = getStatusBadge(tx.transactionStatus);
-              const formattedDate = new Date(tx.createdAt).toLocaleString("vi-VN", {
-                day: "2-digit",
-                month: "2-digit",
-                year: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              });
+            <div className="divide-y divide-slate-100">
+              {transactions.map((tx) => {
+                const isPlus = tx.direction === "CREDIT";
+                const isLock = tx.direction === "LOCK";
+                const badge = getStatusBadge(tx.status);
+                const formattedDate = new Date(tx.createdAt).toLocaleString("vi-VN", {
+                  day: "2-digit",
+                  month: "2-digit",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                });
 
-              return (
-                <div
-                  key={tx.id}
-                  style={{
-                    padding: "16px 20px",
-                    borderBottom: "1px solid #F3F4F6",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    flexWrap: "wrap",
-                    gap: 12,
-                    transition: "background 0.15s ease",
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = "#F8FAFC"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = "#FFFFFF"; }}
-                >
-                  {/* Left: Transaction Code & Description */}
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-                    <div
-                      style={{
-                        width: 38,
-                        height: 38,
-                        borderRadius: 8,
-                        background: isPlus ? "#F0FDF4" : "#EFF6FF",
-                        color: isPlus ? "#16A34A" : "#2563EB",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                        marginTop: 2,
-                      }}
-                    >
-                      {isPlus ? <Icons.Plus size={16} /> : <Icons.ArrowUpRight size={16} />}
+                return (
+                  <div
+                    key={tx.id}
+                    className="p-4 sm:p-5 flex items-center justify-between flex-wrap gap-3 hover:bg-slate-50/70 transition-colors"
+                  >
+                    {/* Left: Transaction Code & Description */}
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div
+                        className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 mt-0.5 ${
+                          isPlus
+                            ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
+                            : isLock
+                            ? "bg-amber-50 text-amber-600 border border-amber-100"
+                            : "bg-rose-50 text-rose-600 border border-rose-100"
+                        }`}
+                      >
+                        {isPlus ? <Icons.Plus size={18} /> : <Icons.ArrowUpRight size={18} />}
+                      </div>
+
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-[#001743]">
+                            {getTypeLabel(tx.transactionType)}
+                          </span>
+                          <span
+                            className="text-[10px] font-bold px-2.5 py-0.5 rounded-full"
+                            style={{
+                              background: badge.bg,
+                              color: badge.color,
+                              border: `1px solid ${badge.border}`,
+                            }}
+                          >
+                            {badge.text}
+                          </span>
+                        </div>
+
+                        <div className="text-xs text-slate-500 mt-1 truncate max-w-md">
+                          {tx.description || `Mã giao dịch: ${tx.referenceCode || tx.id}`}
+                        </div>
+
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          Mã: <strong className="font-mono text-slate-600">{tx.referenceCode || tx.id}</strong> · {formattedDate}
+                        </div>
+                      </div>
                     </div>
 
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span style={{ fontSize: 14, fontWeight: 800, color: "#001743" }}>
-                          {getTypeLabel(tx.walletTransactionType)}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 700,
-                            padding: "2px 6px",
-                            borderRadius: 4,
-                            background: badge.bg,
-                            color: badge.color,
-                            border: `1px solid ${badge.border}`,
-                          }}
-                        >
-                          {badge.text}
-                        </span>
+                    {/* Right: Amount & Balance Changes */}
+                    <div className="text-right shrink-0">
+                      <div
+                        className={`text-base sm:text-lg font-black font-mono tabular-nums ${
+                          isPlus ? "text-emerald-600" : isLock ? "text-amber-600" : "text-rose-600"
+                        }`}
+                      >
+                        {isPlus ? "+" : isLock ? "Giữ " : "-"}{tx.amount.toLocaleString("vi-VN")} ₫
                       </div>
 
-                      <div style={{ fontSize: 12, color: "#6B7280", marginTop: 3 }}>
-                        {tx.description || `Mã giao dịch: ${tx.transactionCode}`}
-                      </div>
-
-                      {tx.destinationBankName && (
-                        <div style={{ fontSize: 11, color: "#9CA3AF", marginTop: 2 }}>
-                          Ngân hàng: <strong>{tx.destinationBankName}</strong> · Số TK: <strong>{tx.destinationAccountNumberMasked}</strong> ({tx.destinationAccountHolderName})
+                      {tx.balanceAfter !== undefined && (
+                        <div className="text-[11px] text-slate-400 mt-1 font-mono tabular-nums">
+                          Số dư sau GD: <strong className="text-slate-700">{tx.balanceAfter.toLocaleString("vi-VN")} ₫</strong>
                         </div>
                       )}
-
-                      <div style={{ fontSize: 11, color: "#9CA3AF", marginTop: 2 }}>
-                        Mã: <strong style={{ fontFamily: "monospace" }}>{tx.transactionCode}</strong> · {formattedDate}
-                      </div>
                     </div>
                   </div>
-
-                  {/* Right: Amount & Balance Changes */}
-                  <div style={{ textAlign: "right" }}>
-                    <div
-                      style={{
-                        fontSize: 17,
-                        fontWeight: 900,
-                        color: isPlus ? "#16A34A" : "#DC2626",
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                    >
-                      {isPlus ? "+" : "-"}{tx.amount.toLocaleString("vi-VN")} ₫
-                    </div>
-
-                    {tx.balanceAfter !== undefined && (
-                      <div style={{ fontSize: 11, color: "#9CA3AF", marginTop: 3 }}>
-                        Số dư sau GD: <strong style={{ color: "#374151" }}>{tx.balanceAfter.toLocaleString("vi-VN")} ₫</strong>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
 
             {/* Pagination Controls */}
             {totalPages > 1 && (
-              <div
-                style={{
-                  padding: "12px 20px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  background: "#F8F9FA",
-                  borderTop: "1px solid #E5E7EB",
-                  fontSize: 13,
-                }}
-              >
-                <span style={{ color: "#6B7280" }}>
-                  Trang <strong>{pageIndex}</strong> / {totalPages}
+              <div className="p-4 px-6 flex items-center justify-between bg-slate-50/60 border-t border-slate-100 text-xs">
+                <span className="text-slate-500">
+                  Trang <strong className="text-[#001743]">{pageIndex}</strong> / {totalPages}
                 </span>
 
-                <div style={{ display: "flex", gap: 8 }}>
+                <div className="flex gap-2">
                   <button
                     type="button"
                     disabled={pageIndex <= 1}
                     onClick={() => setPageIndex((p) => Math.max(1, p - 1))}
-                    style={{
-                      padding: "5px 12px",
-                      borderRadius: 4,
-                      border: "1px solid #D1D5DB",
-                      background: pageIndex <= 1 ? "#E5E7EB" : "#FFFFFF",
-                      color: pageIndex <= 1 ? "#9CA3AF" : "#374151",
-                      cursor: pageIndex <= 1 ? "not-allowed" : "pointer",
-                      fontSize: 12,
-                      fontWeight: 600,
-                    }}
+                    className="rounded-full px-4 py-1.5 border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs transition-all cursor-pointer text-xs"
                   >
                     ← Trước
                   </button>
@@ -316,16 +356,7 @@ export default function TransactionsTab({
                     type="button"
                     disabled={pageIndex >= totalPages}
                     onClick={() => setPageIndex((p) => Math.min(totalPages, p + 1))}
-                    style={{
-                      padding: "5px 12px",
-                      borderRadius: 4,
-                      border: "1px solid #D1D5DB",
-                      background: pageIndex >= totalPages ? "#E5E7EB" : "#FFFFFF",
-                      color: pageIndex >= totalPages ? "#9CA3AF" : "#374151",
-                      cursor: pageIndex >= totalPages ? "not-allowed" : "pointer",
-                      fontSize: 12,
-                      fontWeight: 600,
-                    }}
+                    className="rounded-full px-4 py-1.5 border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs transition-all cursor-pointer text-xs"
                   >
                     Sau →
                   </button>

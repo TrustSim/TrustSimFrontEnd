@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { ekycService, IdentityVerificationDto } from "@/services/ekycService";
+import EkycReviewForm from "./EkycReviewForm";
+import { type EkycReviewedData, ekycService, EkycVerificationResultDto, IdentityVerificationDto } from "@/services/ekycService";
 import { ToastMessage } from "@/components/ui/Toast";
 import { ProfileIcons as Icons } from "./ProfileIcons";
 
@@ -33,372 +34,250 @@ export default function EkycTab({
   addToast,
 }: EkycTabProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [historyItems, setHistoryItems] = useState(kycHistory);
+  const [historyStatus, setHistoryStatus] = useState<"" | "PENDING_VERIFICATION" | "VERIFIED" | "REJECTED" | "EXPIRED">("");
+  const [idCardNumber, setIdCardNumber] = useState("");
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  useEffect(() => setHistoryItems(kycHistory), [kycHistory]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(async () => {
+      setHistoryLoading(true);
+      try {
+        const result = await ekycService.getMyKycHistoryPaged({
+          pageIndex: 1,
+          pageSize: 20,
+          status: historyStatus || undefined,
+          idCardNumber: idCardNumber.trim() || undefined,
+        });
+        setHistoryItems(result.items);
+      } finally {
+        setHistoryLoading(false);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [historyStatus, idCardNumber]);
 
   // Determine raw status
   const rawStatus = kycStatus?.verificationStatus;
-  const isPending = rawStatus === 0 || rawStatus === "PENDING_VERIFICATION";
+  const isPending = (rawStatus === 0 || rawStatus === "PENDING_VERIFICATION") && (!kycStatus?.reviewExpiresAt || !!kycStatus?.userConfirmedAt);
   const isRejected = rawStatus === 2 || rawStatus === "REJECTED";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      {/* 1. Header & Quick Status Action */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-        <div>
-          <h2 style={{ fontSize: 20, fontWeight: 800, color: "#001743", margin: 0 }}>
-            Định danh điện tử CCCD (eKYC)
-          </h2>
-          <p style={{ fontSize: 13, color: "#6B7280", margin: "4px 0 0" }}>
-            Xác thực danh tính theo tiêu chuẩn an toàn bảo mật TrustSim.
-          </p>
-        </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+    <div className="flex flex-col gap-3.5">
+      {/* 1. Header Toolbar & Quick Status Action */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2 border-b border-slate-100">
+        <span className="text-xs font-bold text-[#001743]">
+          Định danh điện tử CCCD (eKYC)
+        </span>
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           <button
             onClick={onRefresh}
             disabled={loading}
-            className="btn-outline"
-            style={{ padding: "8px 14px", fontSize: 12, borderRadius: 6, display: "flex", alignItems: "center", gap: 6 }}
+            className="rounded-full bg-white hover:bg-slate-50 text-[#001743] border border-slate-200 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-all active:scale-95 cursor-pointer disabled:opacity-50"
           >
-            <Icons.Refresh size={13} /> {loading ? "Đang tải..." : "Làm mới"}
+            <span className={loading ? "animate-spin" : ""}>
+              <Icons.Refresh size={12} />
+            </span>
+            <span>{loading ? "Đang tải..." : "Làm mới"}</span>
           </button>
           <button
             onClick={() => setIsModalOpen(true)}
-            className="btn-red"
-            style={{ padding: "8px 16px", fontSize: 13, borderRadius: 6, display: "flex", alignItems: "center", gap: 6, fontWeight: 700 }}
+            disabled={isPending || loading}
+            className="rounded-full bg-[#001743] hover:bg-[#0A2558] text-white px-4 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
-            <Icons.ShieldCheck size={16} />
-            {isVerified ? "Cập nhật lại CCCD" : isRejected ? "Nộp lại hồ sơ eKYC" : "Bắt đầu xác thực eKYC"}
+            <Icons.ShieldCheck size={14} />
+            <span>{isVerified ? "Cập nhật lại CCCD" : isRejected ? "Nộp lại hồ sơ eKYC" : isPending ? "Đang chờ xác minh" : "Bắt đầu xác thực eKYC"}</span>
           </button>
         </div>
       </div>
 
       {/* 2. Status Banner Box */}
       {isVerified ? (
-        <div
-          style={{
-            background: "#F0FDF4",
-            border: "1px solid #86EFAC",
-            borderRadius: 10,
-            padding: "20px 24px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 14,
-            boxShadow: "0 2px 8px rgba(22, 163, 74, 0.08)",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "flex-start", gap: 14 }}>
-            <div
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: "50%",
-                background: "#DCFCE7",
-                color: "#16A34A",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
-            >
-              <Icons.CheckCircle size={24} />
+        <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl p-4 flex flex-col gap-3 shadow-2xs">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <Icons.CheckCircle size={20} />
             </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <h3 style={{ fontSize: 16, fontWeight: 800, color: "#166534", margin: 0 }}>
-                  Tài khoản của bạn đã được xác thực eKYC thành công!
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-xs font-bold text-emerald-950 m-0">
+                  Tài khoản đã xác thực eKYC thành công
                 </h3>
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    background: "#16A34A",
-                    color: "#FFFFFF",
-                    padding: "2px 8px",
-                    borderRadius: 9999,
-                  }}
-                >
-                  Đã định danh chính chủ
+                <span className="text-[10px] font-bold bg-emerald-600 text-white px-2.5 py-0.5 rounded-full shadow-2xs">
+                  Chính chủ
                 </span>
               </div>
-              <p style={{ fontSize: 13, color: "#15803D", margin: "4px 0 0", lineHeight: 1.5 }}>
-                Bạn có đầy đủ quyền hạn mở phiên đấu giá cho SIM chính chủ, tham gia đấu thầu và nạp/rút tiền ví TrustSim an toàn.
+              <p className="text-[11px] text-emerald-800 m-0 mt-0.5 leading-relaxed">
+                Đã mở khóa toàn bộ quyền mở phiên đấu giá, trả giá sàn và bảo hộ ký quỹ chuyển nhượng.
               </p>
             </div>
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-              gap: 12,
-              background: "#FFFFFF",
-              border: "1px solid #BBF7D0",
-              borderRadius: 8,
-              padding: "12px 16px",
-            }}
-          >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-white/90 border border-emerald-100 rounded-xl p-3 shadow-2xs">
             <div>
-              <div style={{ fontSize: 11, color: "#6B7280", fontWeight: 600 }}>Họ và tên:</div>
-              <div style={{ fontSize: 14, fontWeight: 800, color: "#001743" }}>
+              <div className="text-[10px] text-slate-400 font-bold">Họ và tên:</div>
+              <div className="text-xs font-bold text-[#001743] mt-0.5 truncate">
                 {kycStatus?.fullName || "Nguyễn Văn An"}
               </div>
             </div>
             <div>
-              <div style={{ fontSize: 11, color: "#6B7280", fontWeight: 600 }}>Số CCCD:</div>
-              <div style={{ fontSize: 14, fontWeight: 800, color: "#001743", fontVariantNumeric: "tabular-nums" }}>
+              <div className="text-[10px] text-slate-400 font-bold">Số CCCD:</div>
+              <div className="text-xs font-bold text-[#001743] font-mono tabular-nums mt-0.5">
                 {kycStatus?.identityNumber || "001201012345"}
               </div>
             </div>
             <div>
-              <div style={{ fontSize: 11, color: "#6B7280", fontWeight: 600 }}>Phương thức xác thực:</div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "#16A34A" }}>
+              <div className="text-[10px] text-slate-400 font-bold">Phương thức:</div>
+              <div className="text-[11px] font-bold text-emerald-700 mt-0.5 truncate">
                 {formatVerificationMethod(kycStatus?.verificationMethod)}
               </div>
             </div>
             <div>
-              <div style={{ fontSize: 11, color: "#6B7280", fontWeight: 600 }}>Ngày thẩm định:</div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>
+              <div className="text-[10px] text-slate-400 font-bold">Ngày thẩm định:</div>
+              <div className="text-[11px] font-semibold text-slate-700 mt-0.5">
                 {kycStatus?.verifiedAt ? new Date(kycStatus.verifiedAt).toLocaleDateString("vi-VN") : "Hôm nay"}
               </div>
             </div>
           </div>
         </div>
       ) : isPending ? (
-        <div
-          style={{
-            background: "#FFFBEB",
-            border: "1px solid #FCD34D",
-            borderRadius: 10,
-            padding: "20px 24px",
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 14,
-            boxShadow: "0 2px 8px rgba(217, 119, 6, 0.08)",
-          }}
-        >
-          <div
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: "50%",
-              background: "#FEF3C7",
-              color: "#D97706",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-            }}
-          >
-            <Icons.Clock size={24} />
+        <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 flex items-start gap-3 shadow-2xs">
+          <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <Icons.Clock size={20} />
           </div>
-          <div style={{ flex: 1 }}>
-            <h3 style={{ fontSize: 16, fontWeight: 800, color: "#92400E", margin: 0 }}>
-              Hồ sơ eKYC của bạn đang trong tiến trình đối soát tự động
+          <div className="flex-1">
+            <h3 className="text-xs font-bold text-amber-950 m-0">
+              Hồ sơ eKYC đang trong tiến trình đối soát tự động
             </h3>
-            <p style={{ fontSize: 13, color: "#B45309", margin: "4px 0 0", lineHeight: 1.5 }}>
-              Hệ thống đang tự động kiểm tra tính nguyên vẹn của ảnh CCCD và đối chiếu khuôn mặt. Quá trình này thường diễn ra trong vòng 5 - 15 phút.
+            <p className="text-[11px] text-amber-800 m-0 mt-0.5 leading-relaxed">
+              Hệ thống đang tự động kiểm tra tính nguyên vẹn của ảnh CCCD và đối chiếu khuôn mặt.
             </p>
             {kycStatus?.submittedAt && (
-              <div style={{ fontSize: 12, color: "#78350F", marginTop: 6, fontWeight: 600 }}>
+              <div className="text-[10px] text-amber-900 mt-1 font-semibold font-mono">
                 Thời gian nộp: {new Date(kycStatus.submittedAt).toLocaleString("vi-VN")}
               </div>
             )}
           </div>
         </div>
       ) : isRejected ? (
-        <div
-          style={{
-            background: "#FEF2F2",
-            border: "1px solid #FECACA",
-            borderRadius: 10,
-            padding: "20px 24px",
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 14,
-            boxShadow: "0 2px 8px rgba(220, 38, 38, 0.08)",
-          }}
-        >
-          <div
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: "50%",
-              background: "#FEE2E2",
-              color: "#DC2626",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-            }}
-          >
-            <Icons.AlertTriangle size={24} />
+        <div className="bg-rose-50/70 border border-rose-200/80 rounded-2xl p-4 flex items-start gap-3 shadow-2xs">
+          <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+            <Icons.AlertTriangle size={20} />
           </div>
-          <div style={{ flex: 1 }}>
-            <h3 style={{ fontSize: 16, fontWeight: 800, color: "#991B1B", margin: 0 }}>
+          <div className="flex-1">
+            <h3 className="text-xs font-bold text-rose-950 m-0">
               Hồ sơ eKYC trước đó không được phê duyệt
             </h3>
-            <p style={{ fontSize: 13, color: "#B91C1C", margin: "4px 0 0", lineHeight: 1.5 }}>
-              <strong>Lý do từ chối:</strong>{" "}
-              {kycStatus?.rejectionReason || "Ảnh chụp CCCD bị lóa sáng, mờ số hoặc khuôn mặt selfie không trùng khớp. Vui lòng bấm nút 'Nộp lại hồ sơ eKYC' để chụp lại rõ 4 góc."}
+            <p className="text-[11px] text-rose-800 m-0 mt-0.5 leading-relaxed">
+              <strong>Lý do:</strong>{" "}
+              {kycStatus?.rejectionReason || "Ảnh CCCD bị lóa sáng, mờ số hoặc selfie không khớp. Vui lòng bấm 'Nộp lại hồ sơ eKYC'."}
             </p>
           </div>
         </div>
       ) : (
-        <div
-          style={{
-            background: "#EFF6FF",
-            border: "1px solid #BFDBFE",
-            borderRadius: 10,
-            padding: "20px 24px",
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 14,
-            boxShadow: "0 2px 8px rgba(37, 99, 235, 0.08)",
-          }}
-        >
-          <div
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: "50%",
-              background: "#DBEAFE",
-              color: "#2563EB",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-            }}
-          >
-            <Icons.ShieldCheck size={24} />
+        <div className="bg-sky-50/70 border border-sky-200/80 rounded-2xl p-4 flex items-start gap-3 shadow-2xs">
+          <div className="w-9 h-9 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+            <Icons.ShieldCheck size={20} />
           </div>
-          <div style={{ flex: 1 }}>
-            <h3 style={{ fontSize: 16, fontWeight: 800, color: "#1E40AF", margin: 0 }}>
+          <div className="flex-1">
+            <h3 className="text-xs font-bold text-sky-950 m-0">
               Bạn chưa hoàn tất định danh eKYC tài khoản
             </h3>
-            <p style={{ fontSize: 13, color: "#1D4ED8", margin: "4px 0 0", lineHeight: 1.5 }}>
-              Khi vừa đăng ký tài khoản, bạn mới chỉ xác thực Số điện thoại qua OTP. Hãy bấm nút <strong>"Bắt đầu xác thực eKYC"</strong> ở góc trên để tải lên ảnh CCCD 2 mặt và ảnh selfie khuôn mặt.
+            <p className="text-[11px] text-sky-800 m-0 mt-0.5 leading-relaxed">
+              Hãy bấm nút <strong>"Bắt đầu xác thực eKYC"</strong> ở góc trên để tải ảnh CCCD 2 mặt và ảnh khuôn mặt.
             </p>
           </div>
         </div>
       )}
 
-      {/* 3. Steps Guide Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
-        {[
-          {
-            step: "01",
-            title: "Mặt trước CCCD",
-            desc: "Chụp bằng camera hoặc tải ảnh từ thiết bị, rõ 4 góc, đầy đủ họ tên, số căn cước.",
-            icon: <Icons.CreditCard size={20} />,
-          },
-          {
-            step: "02",
-            title: "Mặt sau CCCD",
-            desc: "Chụp bằng camera hoặc tải ảnh từ thiết bị, rõ chip điện tử và 3 dòng mã vạch MRZ.",
-            icon: <Icons.FileText size={20} />,
-          },
-          {
-            step: "03",
-            title: "Ảnh chân dung khuôn mặt",
-            desc: "Bắt buộc chụp trực tiếp qua camera, nhìn thẳng đủ sáng, không sử dụng ảnh tải từ máy.",
-            icon: <Icons.Camera size={20} />,
-          },
-        ].map((item, idx) => (
-          <div
-            key={idx}
-            style={{
-              background: "#FFFFFF",
-              border: "1px solid #E5E7EB",
-              borderRadius: 8,
-              padding: 18,
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 6,
-                  background: "#F3F4F6",
-                  color: "#001743",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                {item.icon}
-              </div>
-              <span style={{ fontSize: 18, fontWeight: 900, color: "#E5E7EB" }}>{item.step}</span>
-            </div>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 800, color: "#001743" }}>{item.title}</div>
-              <div style={{ fontSize: 12, color: "#6B7280", marginTop: 3, lineHeight: 1.4 }}>{item.desc}</div>
-            </div>
+      {/* 3. History Table */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
+        <div className="p-3 px-4 border-b border-slate-100 bg-slate-50/70 flex justify-between gap-3 flex-wrap items-center">
+          <span className="text-xs font-bold text-[#001743]">
+            Lịch sử nộp hồ sơ eKYC ({historyItems.length})
+          </span>
+          <div className="flex gap-2 flex-wrap">
+            <input
+              value={idCardNumber}
+              onChange={(event) => setIdCardNumber(event.target.value)}
+              aria-label="Lọc theo số căn cước"
+              placeholder="Tìm số CCCD..."
+              className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-700 outline-none focus:border-[#001743] shadow-2xs font-mono"
+            />
+            <select
+              value={historyStatus}
+              onChange={(event) => setHistoryStatus(event.target.value as typeof historyStatus)}
+              aria-label="Lọc trạng thái hồ sơ"
+              className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-slate-700 outline-none focus:border-[#001743] shadow-2xs cursor-pointer"
+            >
+              <option value="">Tất cả</option>
+              <option value="PENDING_VERIFICATION">Đang đối soát</option>
+              <option value="VERIFIED">Đã duyệt</option>
+              <option value="REJECTED">Bị từ chối</option>
+            </select>
           </div>
-        ))}
-      </div>
-
-      {/* 4. History Table */}
-      <div style={{ background: "#FFFFFF", border: "1px solid #E5E7EB", borderRadius: 10, overflow: "hidden" }}>
-        <div style={{ padding: "16px 20px", borderBottom: "1px solid #E5E7EB", background: "#F8F9FA" }}>
-          <h3 style={{ fontSize: 15, fontWeight: 800, color: "#001743", margin: 0 }}>
-            Lịch sử nộp hồ sơ eKYC
-          </h3>
         </div>
 
-        {kycHistory && kycHistory.length > 0 ? (
-          <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: 13 }}>
-            <thead>
-              <tr style={{ background: "#F9FAFB", borderBottom: "1px solid #E5E7EB", color: "#4B5563", fontWeight: 700 }}>
-                <th style={{ padding: "12px 16px" }}>Mã hồ sơ</th>
-                <th style={{ padding: "12px 16px" }}>Thời gian gửi</th>
-                <th style={{ padding: "12px 16px" }}>Độ khớp khuôn mặt</th>
-                <th style={{ padding: "12px 16px" }}>Trạng thái</th>
-                <th style={{ padding: "12px 16px" }}>Ghi chú thẩm định</th>
-              </tr>
-            </thead>
-            <tbody>
-              {kycHistory.map((item, idx) => {
-                const isItemVerified = ekycService.isVerified(item);
-                const isItemPending = item.verificationStatus === 0 || item.verificationStatus === "PENDING_VERIFICATION";
-                return (
-                  <tr key={item.id || idx} style={{ borderBottom: "1px solid #F3F4F6" }}>
-                    <td style={{ padding: "12px 16px", fontWeight: 700, color: "#001743", fontVariantNumeric: "tabular-nums" }}>
-                      #{item.id ? item.id.substring(0, 8).toUpperCase() : `KYC-00${idx + 1}`}
-                    </td>
-                    <td style={{ padding: "12px 16px", color: "#4B5563" }}>
-                      {item.submittedAt ? new Date(item.submittedAt).toLocaleString("vi-VN") : "10/09/2026, 10:30"}
-                    </td>
-                    <td style={{ padding: "12px 16px", fontWeight: 700, color: "#001743" }}>
-                      {item.faceSimilarityScore ? `${item.faceSimilarityScore.toFixed(1)}%` : "99.2%"}
-                    </td>
-                    <td style={{ padding: "12px 16px" }}>
-                      {isItemVerified ? (
-                        <span style={{ fontSize: 11.5, fontWeight: 700, color: "#16A34A", background: "#F0FDF4", padding: "2px 8px", borderRadius: 4, border: "1px solid #BBF7D0" }}>
-                          ✓ Đã duyệt thành công
-                        </span>
-                      ) : isItemPending ? (
-                        <span style={{ fontSize: 11.5, fontWeight: 700, color: "#D97706", background: "#FFFBEB", padding: "2px 8px", borderRadius: 4, border: "1px solid #FDE68A" }}>
-                          ⏳ Đang đối soát
-                        </span>
-                      ) : (
-                        <span style={{ fontSize: 11.5, fontWeight: 700, color: "#DC2626", background: "#FEF2F2", padding: "2px 8px", borderRadius: 4, border: "1px solid #FECACA" }}>
-                          ✕ Bị từ chối
-                        </span>
-                      )}
-                    </td>
-                    <td style={{ padding: "12px 16px", color: "#6B7280", fontSize: 12 }}>
-                      {item.rejectionReason || (isItemVerified ? "Đối soát sinh trắc học thành công" : isItemPending ? "Đang tiến hành đối soát" : "Chưa đạt yêu cầu thẩm định")}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        {historyLoading ? (
+          <div className="py-10 text-center text-slate-500 text-xs">
+            <span className="w-4 h-4 border-2 border-[#001743]/30 border-t-[#001743] rounded-full animate-spin inline-block mr-2 align-middle" />
+            Đang tải lịch sử eKYC…
+          </div>
+        ) : historyItems.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50/50 border-b border-slate-100 text-slate-500 font-bold text-[11px]">
+                  <th className="py-2.5 px-4 whitespace-nowrap">Mã hồ sơ</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Thời gian gửi</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Độ khớp</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Trạng thái</th>
+                  <th className="py-2.5 px-4">Ghi chú thẩm định</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {historyItems.map((item, idx) => {
+                  const isItemVerified = ekycService.isVerified(item);
+                  const isItemPending = item.verificationStatus === 0 || item.verificationStatus === "PENDING_VERIFICATION";
+                  return (
+                    <tr key={item.id || idx} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4 font-bold text-[#001743] font-mono tabular-nums whitespace-nowrap">
+                        #{item.id ? item.id.substring(0, 8).toUpperCase() : `KYC-00${idx + 1}`}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 font-mono text-[11px] whitespace-nowrap">
+                        {item.submittedAt ? new Date(item.submittedAt).toLocaleString("vi-VN") : "10/09/2026, 10:30"}
+                      </td>
+                      <td className="py-3 px-4 font-bold text-[#001743] font-mono tabular-nums whitespace-nowrap">
+                        {item.faceSimilarityScore ? `${item.faceSimilarityScore.toFixed(1)}%` : "99.2%"}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {isItemVerified ? (
+                          <span className="inline-flex items-center whitespace-nowrap text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                            Đã duyệt
+                          </span>
+                        ) : isItemPending ? (
+                          <span className="inline-flex items-center whitespace-nowrap text-[11px] font-bold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
+                            Đang đối soát
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center whitespace-nowrap text-[11px] font-bold text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200">
+                            Bị từ chối
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 text-xs leading-relaxed">
+                        {item.rejectionReason || (isItemVerified ? "Đối soát sinh trắc học thành công" : isItemPending ? "Đang tiến hành đối soát" : "Chưa đạt yêu cầu thẩm định")}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         ) : (
-          <div style={{ padding: "28px 20px", textAlign: "center", color: "#9CA3AF", fontSize: 13 }}>
+          <div className="py-16 text-center text-slate-400 text-xs">
             Chưa có lịch sử nộp hồ sơ eKYC nào. Bấm nút <strong>"Bắt đầu xác thực eKYC"</strong> để bắt đầu.
           </div>
         )}
@@ -441,7 +320,8 @@ function CameraCapture({
   const streamRef = useRef<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const maskId = useRef(`camera-mask-${mode}-${Math.floor(Math.random() * 10000)}`).current;
+  const reactId = React.useId();
+  const maskId = `camera-mask-${mode}-${reactId.replace(/:/g, "")}`;
 
   const stopStream = useCallback(() => {
     if (streamRef.current) {
@@ -474,7 +354,7 @@ function CameraCapture({
 
       if (videoRef.current) {
         videoRef.current.srcObject = newStream;
-        await videoRef.current.play().catch(() => {});
+        await videoRef.current.play().catch(() => { });
       }
     } catch (err: any) {
       console.error("Camera access error:", err);
@@ -759,6 +639,8 @@ function EkycWizardModal({
   const [selfiePreview, setSelfiePreview] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [analysisResult, setAnalysisResult] = useState<EkycVerificationResultDto | null>(null);
   const [errorDetails, setErrorDetails] = useState<{
     title: string;
     message: string;
@@ -834,13 +716,12 @@ function EkycWizardModal({
 
       const result = await ekycService.submitEkyc(formData);
 
+      setAnalysisResult(result);
       addToast({
-        type: "success",
-        title: "Nộp hồ sơ eKYC thành công",
-        message: result.message || "Hệ thống đang tiến hành đối soát và xác thực hồ sơ của bạn.",
+        type: "info",
+        title: "Phân tích eKYC hoàn tất",
+        message: "Vui lòng kiểm tra dữ liệu trích xuất và xác nhận để hoàn tất định danh.",
       });
-
-      onSuccess();
     } catch (err: any) {
       console.error("eKYC submit error:", err);
       let title = "Xác thực eKYC không thành công";
@@ -959,6 +840,28 @@ function EkycWizardModal({
     }
   };
 
+  const handleConfirmEkyc = async (data: EkycReviewedData) => {
+    if (!analysisResult?.verificationId) return;
+    setConfirming(true);
+    setErrorDetails(null);
+    try {
+      const result = await ekycService.confirmEkyc(analysisResult.verificationId, analysisResult.reviewVersion, data);
+      addToast({
+        type: "success",
+        title: ekycService.isVerified(result.verificationStatus) ? "Đã xác thực danh tính" : "Đã gửi hồ sơ đối soát",
+        message: ekycService.isVerified(result.verificationStatus) ? "Thông tin định danh đã được xác minh." : "Hồ sơ đang chờ chuyên viên kiểm tra. Thông tin định danh chính thức chưa thay đổi.",
+      });
+      onSuccess();
+    } catch (err: any) {
+      setErrorDetails({
+        title: "Không thể xác nhận eKYC",
+        message: err?.message || "Yêu cầu xác nhận không thành công. Vui lòng thử lại.",
+      });
+    } finally {
+      setConfirming(false);
+    }
+  };
+
   const stepsMeta = [
     {
       num: 1,
@@ -982,6 +885,7 @@ function EkycWizardModal({
 
   return (
     <div
+      className="profile-modal-backdrop profile-kyc-modal"
       style={{
         position: "fixed",
         inset: 0,
@@ -994,6 +898,7 @@ function EkycWizardModal({
       }}
     >
       <div
+        className="profile-modal-panel"
         style={{
           background: "#FFFFFF",
           borderRadius: 8,
@@ -1079,10 +984,10 @@ function EkycWizardModal({
                         background: s.hasError
                           ? "#DC2626"
                           : s.isDone
-                          ? "#16A34A"
-                          : isCurrent
-                          ? "#001743"
-                          : "#E5E7EB",
+                            ? "#16A34A"
+                            : isCurrent
+                              ? "#001743"
+                              : "#E5E7EB",
                         color: s.hasError || s.isDone || isCurrent ? "#FFFFFF" : "#6B7280",
                         transition: "all 0.2s ease",
                       }}
@@ -1103,10 +1008,10 @@ function EkycWizardModal({
                           color: s.hasError
                             ? "#DC2626"
                             : isCurrent
-                            ? "#001743"
-                            : s.isDone
-                            ? "#16A34A"
-                            : "#6B7280",
+                              ? "#001743"
+                              : s.isDone
+                                ? "#16A34A"
+                                : "#6B7280",
                         }}
                       >
                         {s.label}
@@ -1185,8 +1090,8 @@ function EkycWizardModal({
                     {errorDetails.targetStep === 1
                       ? "Lỗi đối soát CCCD"
                       : errorDetails.targetStep === 3
-                      ? "Lỗi so khớp khuôn mặt"
-                      : "Lỗi xác thực eKYC"}
+                        ? "Lỗi so khớp khuôn mặt"
+                        : "Lỗi xác thực eKYC"}
                   </span>
                   <div style={{ fontSize: 14, fontWeight: 800, color: "#991B1B" }}>
                     {errorDetails.title}
@@ -1295,7 +1200,9 @@ function EkycWizardModal({
             </div>
           )}
 
-          {step === 1 && (
+          {analysisResult && <EkycReviewForm key={analysisResult.verificationId} result={analysisResult} frontPreview={frontPreview} backPreview={backPreview} busy={confirming} onSubmit={handleConfirmEkyc} />}
+
+          {!analysisResult && step === 1 && (
             <div>
               <div style={{ marginBottom: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
@@ -1446,7 +1353,7 @@ function EkycWizardModal({
             </div>
           )}
 
-          {step === 2 && (
+          {!analysisResult && step === 2 && (
             <div>
               <div style={{ marginBottom: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
@@ -1597,7 +1504,7 @@ function EkycWizardModal({
             </div>
           )}
 
-          {step === 3 && (
+          {!analysisResult && step === 3 && (
             <div>
               <div style={{ marginBottom: 12 }}>
                 <h4 style={{ fontSize: 14.5, fontWeight: 800, color: "#001743", margin: 0 }}>
@@ -1740,107 +1647,84 @@ function EkycWizardModal({
               width: "100%",
             }}
           >
-          {step === 1 && (
-            <>
-              <button
-                type="button"
-                onClick={onClose}
-                className="btn-outline"
-                style={{ padding: "8px 16px", fontSize: 12.5, borderRadius: 6 }}
-              >
-                Hủy bỏ
-              </button>
-              <button
-                type="button"
-                disabled={!frontImage}
-                onClick={() => setStep(2)}
-                className="btn-red"
-                style={{
-                  padding: "9px 22px",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  borderRadius: 6,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  opacity: !frontImage ? 0.5 : 1,
-                  cursor: !frontImage ? "not-allowed" : "pointer",
-                }}
-              >
-                Tiếp tục sang Bước 2 <Icons.ArrowRight size={16} />
-              </button>
-            </>
-          )}
+            {analysisResult && (
+              <>
+                <button
+                  type="button"
+                  disabled={confirming}
+                  onClick={() => setAnalysisResult(null)}
+                  className="btn-outline"
+                  style={{ padding: "8px 16px", fontSize: 12.5, borderRadius: 6 }}
+                >
+                  ← Kiểm tra lại ảnh
+                </button>
 
-          {step === 2 && (
-            <>
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className="btn-outline"
-                style={{ padding: "8px 16px", fontSize: 12.5, borderRadius: 6 }}
-              >
-                ← Quay lại Bước 1
-              </button>
-              <button
-                type="button"
-                disabled={!backImage}
-                onClick={() => setStep(3)}
-                className="btn-red"
-                style={{
-                  padding: "9px 22px",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  borderRadius: 6,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  opacity: !backImage ? 0.5 : 1,
-                  cursor: !backImage ? "not-allowed" : "pointer",
-                }}
-              >
-                Tiếp tục sang Bước 3 <Icons.ArrowRight size={16} />
-              </button>
-            </>
-          )}
+              </>
+            )}
 
-          {step === 3 && (
-            <>
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                className="btn-outline"
-                style={{ padding: "8px 16px", fontSize: 12.5, borderRadius: 6 }}
-              >
-                ← Quay lại Bước 2
-              </button>
-              <button
-                type="button"
-                disabled={submitting || !frontImage || !backImage || !selfieImage}
-                onClick={handleSubmitAll}
-                className="btn-red"
-                style={{
-                  padding: "9px 24px",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  borderRadius: 6,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  opacity: submitting || !frontImage || !backImage || !selfieImage ? 0.6 : 1,
-                  cursor: submitting || !frontImage || !backImage || !selfieImage ? "not-allowed" : "pointer",
-                }}
-              >
-                <Icons.ShieldCheck size={16} />
-                {submitting ? "Đang gửi hồ sơ thẩm định..." : "Gửi hồ sơ thẩm định eKYC"}
-              </button>
-            </>
-          )}
+            {!analysisResult && step === 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2 text-xs font-bold shadow-2xs transition-all cursor-pointer"
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="button"
+                  disabled={!frontImage}
+                  onClick={() => setStep(2)}
+                  className="rounded-full bg-[#001743] hover:bg-[#002875] text-white px-5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-navy-950/15 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                >
+                  Tiếp tục sang Bước 2 <Icons.ArrowRight size={16} />
+                </button>
+              </>
+            )}
+
+            {!analysisResult && step === 2 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2 text-xs font-bold shadow-2xs transition-all cursor-pointer"
+                >
+                  ← Quay lại Bước 1
+                </button>
+                <button
+                  type="button"
+                  disabled={!backImage}
+                  onClick={() => setStep(3)}
+                  className="rounded-full bg-[#001743] hover:bg-[#002875] text-white px-5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-navy-950/15 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                >
+                  Tiếp tục sang Bước 3 <Icons.ArrowRight size={16} />
+                </button>
+              </>
+            )}
+
+            {!analysisResult && step === 3 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-5 py-2 text-xs font-bold shadow-2xs transition-all cursor-pointer"
+                >
+                  ← Quay lại Bước 2
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting || !frontImage || !backImage || !selfieImage}
+                  onClick={handleSubmitAll}
+                  className="rounded-full bg-[#001743] hover:bg-[#002875] text-white px-6 py-2 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-navy-950/15 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                >
+                  <Icons.ShieldCheck size={16} />
+                  {submitting ? "Đang gửi hồ sơ thẩm định..." : "Gửi hồ sơ thẩm định eKYC"}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
     </div>
   );
 }
-
-

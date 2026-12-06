@@ -1,10 +1,32 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Copy,
+  Loader2,
+  Search,
+  X,
+} from "lucide-react";
 import { walletService } from "@/services/walletService";
 import type { WalletTransactionDto } from "@/types/wallet";
+import { financialValidators } from "@/utils/validators";
+import {
+  WALLET_FOCUS_RING,
+  WALLET_MODAL_HEAD_STYLE,
+  WALLET_NAVY_CARD_STYLE,
+  WALLET_PRIMARY_BTN_STYLE,
+  formatDateTimeVi,
+  formatVnd,
+  numberToVietnameseWords,
+} from "./walletFormatters";
 
-interface WithdrawModalProps {
+export interface WithdrawModalProps {
   isOpen: boolean;
   onClose: () => void;
   availableBalance: number;
@@ -34,16 +56,31 @@ const POPULAR_BANKS = [
   { code: "TIMO", name: "Timo by BVBank (Ngân hàng số)", short: "Timo" },
 ];
 
-const PRESET_AMOUNTS = [
-  { label: "10.000 ₫", val: 10_000 },
-  { label: "50.000 ₫", val: 50_000 },
-  { label: "100.000 ₫", val: 100_000 },
-  { label: "200.000 ₫", val: 200_000 },
-  { label: "500.000 ₫", val: 500_000 },
-  { label: "1.000.000 ₫", val: 1_000_000 },
-  { label: "2.000.000 ₫", val: 2_000_000 },
-  { label: "5.000.000 ₫", val: 5_000_000 },
+const WITHDRAW_PRESETS = [
+  200_000,
+  500_000,
+  1_000_000,
+  2_000_000,
+  5_000_000,
+  10_000_000,
 ];
+
+const PERCENT_PICKS = [
+  { label: "25%", percent: 25 },
+  { label: "50%", percent: 50 },
+  { label: "75%", percent: 75 },
+  { label: "Rút tất cả", percent: 100 },
+];
+
+const WITHDRAW_STEPS = ["Nhập thông tin", "Kiểm tra lệnh", "Biên lai"];
+
+function normalizeSearch(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d");
+}
 
 export const WithdrawModal: React.FC<WithdrawModalProps> = ({
   isOpen,
@@ -51,7 +88,35 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
   availableBalance,
   onSuccess,
 }) => {
+  if (!isOpen || typeof document === "undefined") {
+    return null;
+  }
+
+  return createPortal(
+    <WithdrawModalContent
+      onClose={onClose}
+      availableBalance={availableBalance}
+      onSuccess={onSuccess}
+    />,
+    document.body
+  );
+};
+
+interface WithdrawModalContentProps {
+  onClose: () => void;
+  availableBalance: number;
+  onSuccess?: (tx: WalletTransactionDto) => void;
+}
+
+function WithdrawModalContent({
+  onClose,
+  availableBalance,
+  onSuccess,
+}: WithdrawModalContentProps) {
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [bankCode, setBankCode] = useState<string>("VCB");
+  const [bankDropdownOpen, setBankDropdownOpen] = useState<boolean>(false);
+  const [bankSearch, setBankSearch] = useState<string>("");
   const [accountNumber, setAccountNumber] = useState<string>("");
   const [accountHolderName, setAccountHolderName] = useState<string>("");
   const [amount, setAmount] = useState<number>(0);
@@ -59,22 +124,88 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const [note, setNote] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
-  const [completedTx, setCompletedTx] = useState<WalletTransactionDto | null>(null);
+  const [completedTx, setCompletedTx] = useState<WalletTransactionDto | null>(
+    null
+  );
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
+
+  const bankPickerRef = useRef<HTMLDivElement>(null);
+  const bankSearchInputRef = useRef<HTMLInputElement>(null);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
-    if (isOpen) {
-      setBankCode("VCB");
-      setAccountNumber("");
-      setAccountHolderName("");
-      setAmount(0);
-      setAmountInput("");
-      setNote("");
-      setError("");
-      setCompletedTx(null);
-    }
-  }, [isOpen]);
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
-  if (!isOpen) return null;
+  // Body scroll lock & Escape handling
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (bankDropdownOpen) {
+          setBankDropdownOpen(false);
+          return;
+        }
+        if (!loading) {
+          e.stopPropagation();
+          onCloseRef.current();
+        }
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [loading, bankDropdownOpen]);
+
+  // Close bank picker on outside pointer down
+  useEffect(() => {
+    if (!bankDropdownOpen) return;
+    const raf = window.requestAnimationFrame(() => {
+      bankSearchInputRef.current?.focus();
+    });
+    const onPointerDown = (e: PointerEvent) => {
+      if (!bankPickerRef.current?.contains(e.target as Node)) {
+        setBankDropdownOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [bankDropdownOpen]);
+
+  const selectedBank = useMemo(
+    () => POPULAR_BANKS.find((b) => b.code === bankCode) || POPULAR_BANKS[0],
+    [bankCode]
+  );
+
+  const filteredBanks = useMemo(() => {
+    const q = normalizeSearch(bankSearch.trim());
+    if (!q) return POPULAR_BANKS;
+    return POPULAR_BANKS.filter((b) =>
+      normalizeSearch(`${b.code} ${b.short} ${b.name}`).includes(q)
+    );
+  }, [bankSearch]);
+
+  const validateAmountOnly = (val: number): string => {
+    if (val === 0) return "";
+    if (val > availableBalance) {
+      return `Vượt quá số dư khả dụng (${formatVnd(availableBalance)})`;
+    }
+    if (val < 50_000) {
+      return "Số tiền rút tối thiểu là 50.000 ₫";
+    }
+    if (val > 100_000_000) {
+      return "Số tiền rút tối đa mỗi lần là 100.000.000 ₫";
+    }
+    return "";
+  };
 
   const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value.replace(/\D/g, "");
@@ -87,26 +218,13 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
     const val = parseInt(raw, 10);
     setAmount(val);
     setAmountInput(val.toLocaleString("vi-VN"));
-
-    if (val > availableBalance) {
-      setError(`Số tiền vượt quá số dư khả dụng (${availableBalance.toLocaleString("vi-VN")} ₫)`);
-    } else if (val < 10_000) {
-      setError("Số tiền rút tối thiểu là 10.000 ₫");
-    } else {
-      setError("");
-    }
+    setError(validateAmountOnly(val));
   };
 
   const handleSelectPreset = (val: number) => {
     setAmount(val);
     setAmountInput(val.toLocaleString("vi-VN"));
-    if (val > availableBalance) {
-      setError(`Số tiền vượt quá số dư khả dụng (${availableBalance.toLocaleString("vi-VN")} ₫)`);
-    } else if (val < 10_000) {
-      setError("Số tiền rút tối thiểu là 10.000 ₫");
-    } else {
-      setError("");
-    }
+    setError(validateAmountOnly(val));
   };
 
   const handleSelectPercentage = (percent: number) => {
@@ -115,669 +233,690 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
       return;
     }
     const calculated = Math.floor((availableBalance * percent) / 100);
-    const finalAmount = calculated < 10_000 ? availableBalance : calculated;
+    const capped = Math.min(100_000_000, calculated);
+    const finalAmount =
+      capped < 50_000 ? Math.min(100_000_000, availableBalance) : capped;
     setAmount(finalAmount);
     setAmountInput(finalAmount.toLocaleString("vi-VN"));
-
-    if (finalAmount < 10_000) {
-      setError("Số tiền rút tối thiểu là 10.000 ₫");
-    } else {
-      setError("");
-    }
+    setError(validateAmountOnly(finalAmount));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleProceedToReview = (e: React.FormEvent) => {
     e.preventDefault();
+    const valResult = financialValidators.validateWithdraw({
+      amount,
+      destinationBankCode: bankCode,
+      destinationBankName: selectedBank.name,
+      destinationAccountNumber: accountNumber,
+      destinationAccountHolderName: accountHolderName,
+      note,
+      availableBalance,
+    });
 
-    if (!accountNumber.trim()) {
-      setError("Vui lòng nhập số tài khoản ngân hàng nhận tiền");
-      return;
-    }
-    if (!accountHolderName.trim()) {
-      setError("Vui lòng nhập tên chủ tài khoản ngân hàng");
-      return;
-    }
-    if (amount < 10_000) {
-      setError("Số tiền rút tối thiểu là 10.000 ₫");
-      return;
-    }
-    if (amount > availableBalance) {
-      setError(`Số dư khả dụng không đủ để rút ${amount.toLocaleString("vi-VN")} ₫`);
+    if (!valResult.isValid) {
+      setError(valResult.error || "Thông tin rút tiền chưa hợp lệ.");
       return;
     }
 
-    const selectedBank = POPULAR_BANKS.find((b) => b.code === bankCode);
-    const bankName = selectedBank?.name || bankCode;
+    setError("");
+    setBankDropdownOpen(false);
+    setStep(2);
+  };
 
+  const handleConfirmWithdraw = async () => {
     setLoading(true);
     setError("");
-
     try {
       const res = await walletService.createWithdraw({
         amount,
         destinationBankCode: bankCode,
-        destinationBankName: bankName,
+        destinationBankName: selectedBank.name,
         destinationAccountNumber: accountNumber.trim(),
         destinationAccountHolderName: accountHolderName.trim().toUpperCase(),
         note: note.trim() || undefined,
       });
 
       setCompletedTx(res);
+      setStep(3);
       if (onSuccess) {
         onSuccess(res);
       }
-    } catch (err: any) {
-      setError(err.message || "Không thể thực hiện yêu cầu rút tiền. Vui lòng kiểm tra lại.");
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Không thể thực hiện yêu cầu rút tiền. Vui lòng thử lại."
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  const handleFinish = () => {
-    onClose();
+  const handleCopyCode = (code: string) => {
+    navigator.clipboard.writeText(code);
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 1800);
   };
 
-  const selectedBankObj = POPULAR_BANKS.find((b) => b.code === bankCode);
+  const remainingBalanceAfterWithdraw = Math.max(0, availableBalance - amount);
+  const canProceedToReview =
+    amount >= 50_000 &&
+    amount <= 100_000_000 &&
+    amount <= availableBalance &&
+    accountNumber.trim().length > 0 &&
+    accountHolderName.trim().length > 0;
+
+  const headerTitle =
+    step === 3
+      ? "Biên lai rút tiền điện tử"
+      : step === 2
+        ? "Kiểm tra thông tin rút tiền"
+        : "Rút tiền về tài khoản ngân hàng";
+
+  const headerSubtitle =
+    step === 3
+      ? "Lệnh chuyển khoản liên ngân hàng 24/7 đã được ghi nhận"
+      : step === 2
+        ? "Vui lòng đối chiếu kỹ số tài khoản và tên người nhận trước khi xác nhận"
+        : "Chuyển khoản nhanh liên ngân hàng 24/7 · Miễn phí giao dịch";
 
   return (
     <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 9999,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "16px",
-        background: "rgba(0, 23, 67, 0.65)",
-        backdropFilter: "blur(4px)",
-        fontFamily: 'var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-      }}
-      onClick={(e) => {
+      className="fixed inset-0 z-[10050] flex items-center justify-center bg-[#001743]/45 p-3 sm:p-5 backdrop-blur-[2px]"
+      role="presentation"
+      onMouseDown={(e) => {
         if (e.target === e.currentTarget && !loading) onClose();
       }}
     >
       <div
-        style={{
-          width: "100%",
-          maxWidth: "520px",
-          background: "#FFFFFF",
-          borderRadius: "14px",
-          boxShadow: "0 25px 60px -15px rgba(0, 23, 67, 0.25)",
-          border: "1px solid #E5E7EB",
-          overflow: "hidden",
-          display: "flex",
-          flexDirection: "column",
-          maxHeight: "92vh",
-        }}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="withdraw-modal-title"
+        className="flex max-h-[min(92vh,760px)] w-full max-w-[560px] flex-col overflow-hidden rounded-[24px] border border-white/85 bg-white text-[#0B1630] shadow-[0_24px_64px_rgba(0,23,67,0.22)]"
       >
-        {/* Header */}
+        {/* ─── HEADER + STEP INDICATOR ─────────────────────────── */}
         <div
-          style={{
-            padding: "18px 24px",
-            borderBottom: "1px solid #E5E7EB",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            background: "#FAFAFA",
-          }}
+          style={WALLET_MODAL_HEAD_STYLE}
+          className="shrink-0 border-b border-[rgba(0,23,67,0.08)] px-5 py-4 sm:px-6"
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 10,
-                background: "linear-gradient(135deg, #001743 0%, #0A2566 100%)",
-                color: "#FFFFFF",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                boxShadow: "0 4px 12px rgba(0, 23, 67, 0.15)",
-              }}
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="7" y1="17" x2="17" y2="7" />
-                <polyline points="7 7 17 7 17 17" />
-              </svg>
-            </div>
-            <div>
-              <h3 style={{ fontSize: 16.5, fontWeight: 800, color: "#001743", margin: 0, letterSpacing: "-0.01em" }}>
-                {completedTx ? "Rút tiền thành công" : "Rút tiền về tài khoản ngân hàng"}
-              </h3>
-              <p style={{ fontSize: 12, color: "#6B7280", margin: "2px 0 0" }}>
-                {completedTx ? "Giao dịch đã được hệ thống phê duyệt tức thì" : "Chuyển khoản tự động 24/7 (Tối thiểu 10.000 ₫)"}
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2
+                id="withdraw-modal-title"
+                className="text-lg font-semibold tracking-[-0.03em] text-[#0B1630] m-0"
+              >
+                {headerTitle}
+              </h2>
+              <p className="mt-0.5 text-xs text-[#5B6477] m-0">
+                {headerSubtitle}
               </p>
             </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              background: "none",
-              border: "none",
-              color: "#9CA3AF",
-              cursor: "pointer",
-              padding: 6,
-              borderRadius: 6,
-              fontSize: 18,
-              lineHeight: 1,
-              transition: "color 0.15s ease",
-            }}
-            onMouseEnter={(e) => (e.currentTarget.style.color = "#001743")}
-            onMouseLeave={(e) => (e.currentTarget.style.color = "#9CA3AF")}
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Modal Body */}
-        {completedTx ? (
-          /* ─── SUCCESS RECEIPT VIEW ─── */
-          <div style={{ padding: "26px 24px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 18, textAlign: "center" }}>
-            <div
-              style={{
-                width: 64,
-                height: 64,
-                borderRadius: "50%",
-                background: "#F0FDF4",
-                border: "2px solid #BBF7D0",
-                color: "#16A34A",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                margin: "0 auto",
-                boxShadow: "0 6px 18px rgba(22, 163, 74, 0.15)",
-              }}
-            >
-              <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            </div>
-
-            <div>
-              <h3 style={{ fontSize: 20, fontWeight: 900, color: "#001743", margin: "0 0 4px" }}>
-                Yêu cầu rút tiền thành công!
-              </h3>
-              <p style={{ fontSize: 13.5, color: "#16A34A", fontWeight: 700, margin: 0 }}>
-                -{completedTx.amount.toLocaleString("vi-VN")} ₫ đã được xuất lệnh về tài khoản
-              </p>
-            </div>
-
-            {/* Receipt Summary Card */}
-            <div
-              style={{
-                background: "#F8FAFC",
-                border: "1px solid #E2E8F0",
-                borderRadius: 10,
-                padding: "16px 18px",
-                textAlign: "left",
-                fontSize: 13,
-                color: "#475569",
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ color: "#64748B" }}>Mã giao dịch:</span>
-                <strong style={{ color: "#001743", fontWeight: 800, letterSpacing: "0.02em" }}>
-                  {completedTx.transactionCode}
-                </strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ color: "#64748B" }}>Ngân hàng thụ hưởng:</span>
-                <strong style={{ color: "#001743", fontWeight: 700 }}>
-                  {completedTx.destinationBankName || selectedBankObj?.short}
-                </strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ color: "#64748B" }}>Số tài khoản nhận:</span>
-                <strong style={{ color: "#001743", fontWeight: 800 }}>
-                  {completedTx.destinationAccountNumberMasked || accountNumber}
-                </strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ color: "#64748B" }}>Tên chủ tài khoản:</span>
-                <strong style={{ color: "#001743", fontWeight: 800 }}>
-                  {completedTx.destinationAccountHolderName || accountHolderName}
-                </strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px dashed #E2E8F0", paddingTop: 8 }}>
-                <span style={{ color: "#64748B" }}>Trạng thái xử lý:</span>
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    fontSize: 12,
-                    fontWeight: 700,
-                    color: "#16A34A",
-                    background: "#DCFCE7",
-                    padding: "2px 8px",
-                    borderRadius: 9999,
-                  }}
-                >
-                  ● Hoàn tất tức thì
-                </span>
-              </div>
-            </div>
-
-            <p style={{ fontSize: 12, color: "#6B7280", margin: 0, lineHeight: 1.5 }}>
-              Số dư khả dụng của bạn đã được cập nhật. Tiền sẽ về tài khoản ngân hàng trong vòng 1-5 phút tùy theo liên ngân hàng NAPAS 247.
-            </p>
-
             <button
               type="button"
-              onClick={handleFinish}
-              style={{
-                width: "100%",
-                padding: "13px",
-                borderRadius: 8,
-                background: "#001743",
-                color: "#FFFFFF",
-                fontSize: 14.5,
-                fontWeight: 800,
-                border: "none",
-                cursor: "pointer",
-                transition: "background 0.15s ease",
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "#0A2566")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "#001743")}
+              onClick={onClose}
+              disabled={loading}
+              aria-label="Đóng"
+              className={`inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[rgba(0,23,67,0.10)] bg-white text-[#5B6477] transition-colors hover:border-[rgba(0,23,67,0.22)] hover:text-[#001743] disabled:opacity-40 ${WALLET_FOCUS_RING}`}
             >
-              Hoàn tất & Đóng
+              <X size={17} strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
-        ) : (
-          /* ─── WITHDRAW FORM VIEW ─── */
-          <form
-            onSubmit={handleSubmit}
-            style={{
-              padding: "20px 24px",
-              overflowY: "auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: 16,
-            }}
-          >
-            {/* Balance Overview Card */}
-            <div
-              style={{
-                background: "linear-gradient(135deg, #F8FAFC 0%, #F1F5F9 100%)",
-                border: "1px solid #E2E8F0",
-                borderRadius: 10,
-                padding: "14px 18px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <div>
-                <span style={{ fontSize: 11.5, fontWeight: 700, color: "#64748B", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                  Số Dư Khả Dụng Hiện Có
-                </span>
-                <div style={{ fontSize: 20, fontWeight: 900, color: "#001743", fontVariantNumeric: "tabular-nums", marginTop: 2 }}>
-                  {availableBalance.toLocaleString("vi-VN")}{" "}
-                  <span style={{ fontSize: 14, fontWeight: 700, color: "#E4011E" }}>₫</span>
-                </div>
-              </div>
 
-              <div style={{ display: "flex", gap: 6 }}>
-                {[
-                  { label: "25%", val: 25 },
-                  { label: "50%", val: 50 },
-                  { label: "75%", val: 75 },
-                  { label: "100%", val: 100 },
-                ].map((p) => (
-                  <button
-                    key={p.val}
-                    type="button"
-                    onClick={() => handleSelectPercentage(p.val)}
-                    style={{
-                      padding: "5px 9px",
-                      fontSize: 11.5,
-                      fontWeight: 700,
-                      borderRadius: 6,
-                      border: "1px solid #CBD5E1",
-                      background: "#FFFFFF",
-                      color: "#001743",
-                      cursor: "pointer",
-                      transition: "all 0.15s ease",
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.borderColor = "#001743";
-                      e.currentTarget.style.background = "#F8FAFC";
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.borderColor = "#CBD5E1";
-                      e.currentTarget.style.background = "#FFFFFF";
-                    }}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Quick Amount Presets */}
-            <div>
-              <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: "#001743", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                Chọn nhanh số tiền rút
-              </label>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
-                {PRESET_AMOUNTS.map((item) => (
-                  <button
-                    key={item.val}
-                    type="button"
-                    onClick={() => handleSelectPreset(item.val)}
-                    style={{
-                      padding: "8px 4px",
-                      fontSize: 12,
-                      fontWeight: amount === item.val ? 800 : 600,
-                      borderRadius: 6,
-                      border: amount === item.val ? "2px solid #001743" : "1px solid #E5E7EB",
-                      background: amount === item.val ? "#EFF6FF" : "#FFFFFF",
-                      color: amount === item.val ? "#001743" : "#4B5563",
-                      cursor: "pointer",
-                      transition: "all 0.15s ease",
-                      textAlign: "center",
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Input Amount */}
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                <label style={{ fontSize: 11.5, fontWeight: 700, color: "#001743", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                  Số tiền muốn rút (VNĐ) <span style={{ color: "#E4011E" }}>*</span>
-                </label>
-                <span style={{ fontSize: 11.5, color: "#6B7280" }}>Tối thiểu 10.000 ₫</span>
-              </div>
-              <div style={{ position: "relative" }}>
-                <input
-                  type="text"
-                  value={amountInput}
-                  onChange={handleAmountChange}
-                  placeholder="Nhập số tiền (tối thiểu 10.000 ₫)"
-                  required
-                  style={{
-                    width: "100%",
-                    padding: "12px 48px 12px 14px",
-                    fontSize: 16,
-                    fontWeight: 800,
-                    fontVariantNumeric: "tabular-nums",
-                    borderRadius: 8,
-                    border: error ? "1.5px solid #EF4444" : "1.5px solid #D1D5DB",
-                    outline: "none",
-                    color: "#001743",
-                    background: "#FFFFFF",
-                    transition: "border-color 0.15s ease",
-                  }}
-                  onFocus={(e) => !error && (e.currentTarget.style.borderColor = "#001743")}
-                  onBlur={(e) => !error && (e.currentTarget.style.borderColor = "#D1D5DB")}
-                />
-                <span
-                  style={{
-                    position: "absolute",
-                    right: 14,
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    fontSize: 13,
-                    fontWeight: 800,
-                    color: "#64748B",
-                  }}
+          {/* 3-Step Indicator */}
+          <div className="mt-3.5 flex items-center gap-2 text-xs">
+            {WITHDRAW_STEPS.map((label, idx) => {
+              const num = idx + 1;
+              const done = num < step;
+              const active = num === step;
+              return (
+                <div
+                  key={label}
+                  className={`flex items-center gap-1.5 ${
+                    idx < WITHDRAW_STEPS.length - 1 ? "flex-1 min-w-0" : "shrink-0"
+                  }`}
                 >
-                  VNĐ
-                </span>
-              </div>
-            </div>
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                      done
+                        ? "bg-[#E8F8EF] text-[#116B3C]"
+                        : active
+                          ? "bg-[#001743] text-white"
+                          : "bg-[rgba(0,23,67,0.07)] text-[#8B95A8]"
+                    }`}
+                  >
+                    {done ? <Check size={12} strokeWidth={2.6} /> : num}
+                  </span>
+                  <span
+                    className={`truncate font-semibold ${
+                      active
+                        ? "text-[#0B1630]"
+                        : done
+                          ? "text-[#116B3C]"
+                          : "text-[#8B95A8]"
+                    }`}
+                  >
+                    {label}
+                  </span>
+                  {idx < WITHDRAW_STEPS.length - 1 && (
+                    <span
+                      className={`h-px flex-1 ${
+                        done ? "bg-[#116B3C]/35" : "bg-[rgba(0,23,67,0.10)]"
+                      }`}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
 
-            {/* Bank Select */}
-            <div>
-              <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: "#001743", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                Ngân hàng nhận tiền <span style={{ color: "#E4011E" }}>*</span>
-              </label>
-              <select
-                value={bankCode}
-                onChange={(e) => setBankCode(e.target.value)}
-                style={{
-                  width: "100%",
-                  padding: "11px 14px",
-                  fontSize: 13.5,
-                  borderRadius: 8,
-                  border: "1.5px solid #D1D5DB",
-                  outline: "none",
-                  background: "#FFFFFF",
-                  color: "#001743",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-                onFocus={(e) => (e.currentTarget.style.borderColor = "#001743")}
-                onBlur={(e) => (e.currentTarget.style.borderColor = "#D1D5DB")}
-              >
-                {POPULAR_BANKS.map((b) => (
-                  <option key={b.code} value={b.code}>
-                    {b.code} - {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Account Number & Account Holder Name in 2 columns */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              {/* Account Number */}
-              <div>
-                <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: "#001743", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                  Số tài khoản nhận <span style={{ color: "#E4011E" }}>*</span>
-                </label>
-                <input
-                  type="text"
-                  value={accountNumber}
-                  onChange={(e) => setAccountNumber(e.target.value.replace(/[^0-9A-Za-z]/g, ""))}
-                  placeholder="VD: 19036582910012"
-                  required
-                  style={{
-                    width: "100%",
-                    padding: "11px 14px",
-                    fontSize: 13.5,
-                    fontWeight: 700,
-                    fontVariantNumeric: "tabular-nums",
-                    borderRadius: 8,
-                    border: "1.5px solid #D1D5DB",
-                    outline: "none",
-                    color: "#001743",
-                  }}
-                  onFocus={(e) => (e.currentTarget.style.borderColor = "#001743")}
-                  onBlur={(e) => (e.currentTarget.style.borderColor = "#D1D5DB")}
-                />
-              </div>
-
-              {/* Account Holder Name */}
-              <div>
-                <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: "#001743", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                  Tên chủ tài khoản <span style={{ color: "#E4011E" }}>*</span>
-                </label>
-                <input
-                  type="text"
-                  value={accountHolderName}
-                  onChange={(e) => setAccountHolderName(e.target.value.toUpperCase())}
-                  placeholder="VD: NGUYEN VAN AN"
-                  required
-                  style={{
-                    width: "100%",
-                    padding: "11px 14px",
-                    fontSize: 13.5,
-                    fontWeight: 800,
-                    borderRadius: 8,
-                    border: "1.5px solid #D1D5DB",
-                    outline: "none",
-                    color: "#001743",
-                    textTransform: "uppercase",
-                  }}
-                  onFocus={(e) => (e.currentTarget.style.borderColor = "#001743")}
-                  onBlur={(e) => (e.currentTarget.style.borderColor = "#D1D5DB")}
-                />
-              </div>
-            </div>
-
-            {/* Note Field */}
-            <div>
-              <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: "#001743", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                Ghi chú rút tiền (Không bắt buộc)
-              </label>
-              <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="VD: Rút tiền về tài khoản ngân hàng chính chủ"
-                style={{
-                  width: "100%",
-                  padding: "10px 14px",
-                  fontSize: 13,
-                  borderRadius: 8,
-                  border: "1px solid #D1D5DB",
-                  outline: "none",
-                  color: "#374151",
-                }}
-                onFocus={(e) => (e.currentTarget.style.borderColor = "#001743")}
-                onBlur={(e) => (e.currentTarget.style.borderColor = "#D1D5DB")}
-              />
-            </div>
-
-            {/* Summary preview */}
-            {amount >= 10_000 && amount <= availableBalance && (
+        {/* ─── BODY ────────────────────────────────────────────── */}
+        <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
+          {step === 1 && (
+            <form onSubmit={handleProceedToReview} className="space-y-4">
+              {/* Source Balance Card (Style A Navy) */}
               <div
-                style={{
-                  background: "#F8FAFC",
-                  border: "1px solid #E2E8F0",
-                  borderRadius: 8,
-                  padding: "12px 14px",
-                  fontSize: 12.5,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                  color: "#475569",
-                }}
+                style={WALLET_NAVY_CARD_STYLE}
+                className="space-y-3 rounded-[18px] p-4 text-white"
               >
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span>Số tiền trừ số dư ví:</span>
-                  <strong style={{ color: "#001743" }}>{amount.toLocaleString("vi-VN")} ₫</strong>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs text-[#B9C6FF]">
+                      Nguồn tiền · Ví khả dụng TrustSim
+                    </div>
+                    <div className="mt-1 text-2xl font-bold tracking-[-0.02em] tabular-nums">
+                      {formatVnd(availableBalance)}
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-white/12 px-2.5 py-1 text-[11px] font-semibold text-white/90">
+                    Miễn phí rút
+                  </span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span>Phí giao dịch rút tiền:</span>
-                  <span style={{ color: "#16A34A", fontWeight: 700 }}>0 ₫ (Miễn phí)</span>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px dashed #E2E8F0", paddingTop: 6 }}>
-                  <span style={{ fontWeight: 700, color: "#001743" }}>Thực nhận vào tài khoản:</span>
-                  <strong style={{ color: "#E4011E", fontSize: 14, fontWeight: 900 }}>
-                    {amount.toLocaleString("vi-VN")} ₫
-                  </strong>
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {PERCENT_PICKS.map((p) => (
+                    <button
+                      key={p.percent}
+                      type="button"
+                      onClick={() => handleSelectPercentage(p.percent)}
+                      disabled={availableBalance <= 0}
+                      className={`min-h-[30px] cursor-pointer rounded-full border border-white/20 bg-white/10 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40 ${WALLET_FOCUS_RING}`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
                 </div>
               </div>
-            )}
 
-            {/* Error Message */}
-            {error && (
+              {/* Withdraw Amount Input + Vietnamese Words */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <label
+                    htmlFor="withdraw-amount-input"
+                    className="font-semibold text-[#0B1630]"
+                  >
+                    Số tiền cần rút
+                  </label>
+                  <span className="text-[#8B95A8]">
+                    50.000 ₫ – 100.000.000 ₫
+                  </span>
+                </div>
+                <div className="relative">
+                  <input
+                    id="withdraw-amount-input"
+                    type="text"
+                    inputMode="numeric"
+                    value={amountInput}
+                    onChange={handleAmountChange}
+                    placeholder="0"
+                    required
+                    autoFocus
+                    className={`h-12 w-full rounded-2xl border bg-[#F7F8FD] px-4 pr-14 text-xl font-bold text-[#001743] tabular-nums transition-colors focus:bg-white ${WALLET_FOCUS_RING} ${
+                      error &&
+                      (amount < 50_000 ||
+                        amount > availableBalance ||
+                        amount > 100_000_000)
+                        ? "border-[#B80018]"
+                        : "border-[rgba(0,23,67,0.14)] focus:border-[#4C5FD5]"
+                    }`}
+                  />
+                  <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#8B95A8]">
+                    VNĐ
+                  </span>
+                </div>
+
+                {error &&
+                (amount < 50_000 ||
+                  amount > availableBalance ||
+                  amount > 100_000_000) ? (
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-[#B80018] m-0">
+                    <AlertCircle size={13} className="shrink-0" aria-hidden="true" />
+                    <span>{error}</span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-[#5B6477] m-0">
+                    {numberToVietnameseWords(amount)}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-3 gap-1.5 pt-1">
+                  {WITHDRAW_PRESETS.map((val) => {
+                    const selected = amount === val;
+                    const disabled = val > availableBalance;
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => handleSelectPreset(val)}
+                        disabled={disabled}
+                        className={`min-h-[36px] rounded-full border text-xs font-semibold tabular-nums transition-colors ${WALLET_FOCUS_RING} ${
+                          selected
+                            ? "cursor-pointer border-[#001743] bg-[#001743] text-white"
+                            : disabled
+                              ? "cursor-not-allowed border-[rgba(0,23,67,0.06)] bg-[#F7F8FD] text-[#8B95A8] opacity-50"
+                              : "cursor-pointer border-[rgba(0,23,67,0.10)] bg-white text-[#0B1630] hover:border-[#4C5FD5] hover:bg-[#F4F6FF]"
+                        }`}
+                      >
+                        {formatVnd(val)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Beneficiary Bank Details */}
+              <div className="space-y-3 border-t border-[rgba(0,23,67,0.08)] pt-3">
+                <div className="text-xs font-semibold uppercase tracking-[0.05em] text-[#8B95A8]">
+                  Tài khoản ngân hàng thụ hưởng
+                </div>
+
+                {/* Searchable Bank Picker */}
+                <div ref={bankPickerRef} className="relative">
+                  <span className="mb-1 block text-xs font-semibold text-[#0B1630]">
+                    Ngân hàng nhận
+                  </span>
+                  <button
+                    type="button"
+                    aria-expanded={bankDropdownOpen}
+                    aria-haspopup="listbox"
+                    onClick={() => setBankDropdownOpen((prev) => !prev)}
+                    className={`flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-[rgba(0,23,67,0.12)] bg-[#F7F8FD] px-3.5 text-left text-xs font-semibold text-[#001743] transition-colors hover:border-[#4C5FD5] ${WALLET_FOCUS_RING}`}
+                  >
+                    <span className="truncate">
+                      <strong>{selectedBank.short}</strong>{" "}
+                      <span className="font-normal text-[#5B6477]">
+                        — {selectedBank.name}
+                      </span>
+                    </span>
+                    <ChevronDown
+                      size={15}
+                      className={`shrink-0 text-[#8B95A8] transition-transform ${
+                        bankDropdownOpen ? "rotate-180" : ""
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {bankDropdownOpen && (
+                    <div className="mt-1.5 space-y-1.5 rounded-2xl border border-[rgba(0,23,67,0.12)] bg-white p-2 shadow-[0_14px_32px_rgba(0,23,67,0.12)]">
+                      <div className="relative">
+                        <Search
+                          size={14}
+                          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8B95A8]"
+                          aria-hidden="true"
+                        />
+                        <input
+                          ref={bankSearchInputRef}
+                          type="text"
+                          value={bankSearch}
+                          onChange={(e) => setBankSearch(e.target.value)}
+                          placeholder="Tìm tên hoặc mã ngân hàng (VD: MB, VCB, Tech...)"
+                          className={`h-9 w-full rounded-lg border border-[rgba(0,23,67,0.10)] bg-[#F7F8FD] pl-8 pr-3 text-xs text-[#0B1630] placeholder:text-[#8B95A8] focus:border-[#4C5FD5] focus:bg-white ${WALLET_FOCUS_RING}`}
+                        />
+                      </div>
+                      <div
+                        role="listbox"
+                        aria-label="Danh sách ngân hàng"
+                        className="max-h-40 space-y-0.5 overflow-y-auto"
+                      >
+                        {filteredBanks.length > 0 ? (
+                          filteredBanks.map((b) => {
+                            const isPicked = b.code === bankCode;
+                            return (
+                              <button
+                                key={b.code}
+                                type="button"
+                                role="option"
+                                aria-selected={isPicked}
+                                onClick={() => {
+                                  setBankCode(b.code);
+                                  setBankDropdownOpen(false);
+                                  setBankSearch("");
+                                }}
+                                className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${WALLET_FOCUS_RING} ${
+                                  isPicked
+                                    ? "bg-[#F4F6FF] font-semibold text-[#001743]"
+                                    : "text-[#5B6477] hover:bg-[#F7F8FD]"
+                                }`}
+                              >
+                                <span className="truncate">
+                                  <strong className="text-[#001743]">
+                                    {b.short}
+                                  </strong>{" "}
+                                  · {b.name}
+                                </span>
+                                <span className="shrink-0 font-mono text-[11px] text-[#8B95A8]">
+                                  {b.code}
+                                </span>
+                              </button>
+                            );
+                          })
+                        ) : (
+                          <div className="px-3 py-2 text-xs text-[#8B95A8]">
+                            Không tìm thấy ngân hàng phù hợp
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="block text-xs font-semibold text-[#0B1630]">
+                      Số tài khoản
+                    </span>
+                    <input
+                      type="text"
+                      value={accountNumber}
+                      onChange={(e) => {
+                        setAccountNumber(
+                          e.target.value.replace(/[^0-9A-Za-z]/g, "")
+                        );
+                        setError("");
+                      }}
+                      placeholder="VD: 19036582910012"
+                      required
+                      className={`h-11 w-full rounded-xl border border-[rgba(0,23,67,0.12)] bg-[#F7F8FD] px-3.5 text-sm font-semibold text-[#001743] tabular-nums transition-colors focus:border-[#4C5FD5] focus:bg-white ${WALLET_FOCUS_RING}`}
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="block text-xs font-semibold text-[#0B1630]">
+                      Tên chủ tài khoản
+                    </span>
+                    <input
+                      type="text"
+                      value={accountHolderName}
+                      onChange={(e) => {
+                        setAccountHolderName(e.target.value.toUpperCase());
+                        setError("");
+                      }}
+                      placeholder="NGUYEN VAN AN"
+                      required
+                      className={`h-11 w-full rounded-xl border border-[rgba(0,23,67,0.12)] bg-[#F7F8FD] px-3.5 text-sm font-semibold uppercase text-[#001743] transition-colors focus:border-[#4C5FD5] focus:bg-white ${WALLET_FOCUS_RING}`}
+                    />
+                  </label>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="block text-xs font-medium text-[#5B6477]">
+                    Ghi chú (không bắt buộc)
+                  </span>
+                  <input
+                    type="text"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="VD: Rút tiền về tài khoản chính chủ"
+                    maxLength={200}
+                    className={`h-10 w-full rounded-xl border border-[rgba(0,23,67,0.10)] bg-[#F7F8FD] px-3.5 text-xs text-[#0B1630] transition-colors focus:border-[#4C5FD5] focus:bg-white ${WALLET_FOCUS_RING}`}
+                  />
+                </label>
+              </div>
+
+              {/* General validation error */}
+              {error &&
+                amount >= 50_000 &&
+                amount <= availableBalance &&
+                amount <= 100_000_000 && (
+                  <div className="flex items-center gap-2 rounded-2xl border border-[#F7CBD2] bg-[#FEF3F2] px-3.5 py-2.5 text-xs font-medium text-[#9F1224]">
+                    <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+              {/* Actions */}
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`min-h-[46px] cursor-pointer rounded-full border border-[rgba(0,23,67,0.12)] bg-white px-5 text-xs font-semibold text-[#5B6477] transition-colors hover:text-[#001743] ${WALLET_FOCUS_RING}`}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={!canProceedToReview}
+                  style={canProceedToReview ? WALLET_PRIMARY_BTN_STYLE : undefined}
+                  className={`flex min-h-[46px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition-all disabled:cursor-not-allowed disabled:bg-[#E5E8F0] disabled:text-[#8B95A8] ${WALLET_FOCUS_RING} ${
+                    canProceedToReview ? "text-white hover:-translate-y-px" : ""
+                  }`}
+                >
+                  <span>Tiếp tục · Kiểm tra lệnh</span>
+                  <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </form>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-5">
+              {/* Review Amount Card (Style A Navy) */}
               <div
-                style={{
-                  background: "#FEF2F2",
-                  border: "1px solid #FECACA",
-                  borderRadius: 8,
-                  padding: "10px 14px",
-                  fontSize: 12.5,
-                  color: "#DC2626",
-                  fontWeight: 600,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
+                style={WALLET_NAVY_CARD_STYLE}
+                className="space-y-1 rounded-[20px] p-5 text-center text-white"
               >
-                <span>⚠</span>
-                <span>{error}</span>
+                <div className="text-xs text-[#B9C6FF]">
+                  Số tiền chuyển về ngân hàng
+                </div>
+                <div className="text-3xl font-bold tracking-[-0.03em] tabular-nums">
+                  {formatVnd(amount)}
+                </div>
+                <div className="text-xs text-white/75">
+                  {numberToVietnameseWords(amount)}
+                </div>
               </div>
-            )}
 
-            {/* Actions */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr", gap: 10, marginTop: 4 }}>
+              {/* Banking Verification Summary */}
+              <div className="space-y-3 rounded-[20px] border border-[rgba(0,23,67,0.09)] bg-[#F7F8FD] p-4 text-xs">
+                <div className="flex justify-between gap-3">
+                  <span className="text-[#5B6477]">Ngân hàng thụ hưởng</span>
+                  <span className="text-right font-semibold text-[#0B1630]">
+                    {selectedBank.short} ({selectedBank.code})
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-[#5B6477]">Số tài khoản nhận</span>
+                  <span className="text-right font-mono font-bold text-[#001743] tabular-nums">
+                    {accountNumber.trim()}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-[#5B6477]">Tên chủ tài khoản</span>
+                  <span className="text-right font-bold uppercase text-[#001743]">
+                    {accountHolderName.trim()}
+                  </span>
+                </div>
+                {note.trim() && (
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#5B6477]">Nội dung</span>
+                    <span className="text-right font-medium text-[#0B1630]">
+                      {note.trim()}
+                    </span>
+                  </div>
+                )}
+                <div className="space-y-2 border-t border-dashed border-[rgba(0,23,67,0.12)] pt-3">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#5B6477]">Phí chuyển khoản</span>
+                    <span className="font-semibold text-[#116B3C]">
+                      Miễn phí (0 ₫)
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#5B6477]">
+                      Số dư ví còn lại sau lệnh
+                    </span>
+                    <span className="font-bold text-[#001743] tabular-nums">
+                      {formatVnd(remainingBalanceAfterWithdraw)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {error && (
+                <div className="flex items-center gap-2 rounded-2xl border border-[#F7CBD2] bg-[#FEF3F2] px-3.5 py-2.5 text-xs font-medium text-[#9F1224]">
+                  <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <p className="text-xs leading-relaxed text-[#5B6477] m-0">
+                Lệnh rút tiền sẽ được chuyển tức thì qua hệ thống liên ngân hàng 24/7 và không thể hoàn tác sau khi xác nhận.
+              </p>
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError("");
+                    setStep(1);
+                  }}
+                  disabled={loading}
+                  className={`inline-flex min-h-[46px] cursor-pointer items-center gap-1.5 rounded-full border border-[rgba(0,23,67,0.12)] bg-white px-5 text-xs font-semibold text-[#001743] transition-colors hover:bg-[#F7F8FD] disabled:opacity-45 ${WALLET_FOCUS_RING}`}
+                >
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  <span>Chỉnh sửa</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmWithdraw}
+                  disabled={loading}
+                  style={loading ? undefined : WALLET_PRIMARY_BTN_STYLE}
+                  className={`flex min-h-[46px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold text-white transition-all disabled:cursor-not-allowed disabled:bg-[#E5E8F0] disabled:text-[#8B95A8] ${WALLET_FOCUS_RING} ${
+                    loading ? "" : "hover:-translate-y-px"
+                  }`}
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                      <span>Đang phát lệnh…</span>
+                    </>
+                  ) : (
+                    <span>Xác nhận phát lệnh rút tiền</span>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && completedTx && (
+            <div className="space-y-5">
+              <div className="space-y-2 pt-1 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#E8F8EF] text-[#116B3C]">
+                  <Check size={24} strokeWidth={2.4} aria-hidden="true" />
+                </div>
+                <div className="text-xs font-semibold text-[#116B3C]">
+                  Phát lệnh thành công
+                </div>
+                <div className="text-3xl font-bold tracking-[-0.03em] text-[#001743] tabular-nums">
+                  {formatVnd(completedTx.amount)}
+                </div>
+                <p className="text-xs text-[#5B6477] m-0">
+                  Tiền dự kiến về tài khoản ngân hàng trong 1 – 5 phút.
+                </p>
+              </div>
+
+              {/* Electronic Withdraw Receipt */}
+              <div className="space-y-2.5 rounded-[20px] border border-[rgba(0,23,67,0.09)] bg-[#F7F8FD] p-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#5B6477]">Mã tham chiếu</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-semibold text-[#001743] tabular-nums">
+                      {completedTx.transactionCode}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCode(completedTx.transactionCode)}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full border border-[rgba(0,23,67,0.12)] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#001743] transition-colors hover:border-[#4C5FD5] ${WALLET_FOCUS_RING}`}
+                    >
+                      {copiedCode ? (
+                        <>
+                          <Check size={11} strokeWidth={2.5} aria-hidden="true" />
+                          <span>Đã chép</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={11} aria-hidden="true" />
+                          <span>Chép</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5B6477]">Ngân hàng nhận</span>
+                  <span className="font-semibold text-[#0B1630]">
+                    {completedTx.destinationBankName || selectedBank.short}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5B6477]">Tài khoản thụ hưởng</span>
+                  <span className="font-mono font-semibold text-[#0B1630] tabular-nums">
+                    {completedTx.destinationAccountNumberMasked ||
+                      accountNumber.trim()}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5B6477]">Người nhận</span>
+                  <span className="font-semibold uppercase text-[#0B1630]">
+                    {completedTx.destinationAccountHolderName ||
+                      accountHolderName.trim()}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5B6477]">Thời gian</span>
+                  <span className="font-semibold text-[#0B1630] tabular-nums">
+                    {formatDateTimeVi(
+                      completedTx.completedAt || completedTx.createdAt
+                    )}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 border-t border-dashed border-[rgba(0,23,67,0.12)] pt-2.5">
+                  <span className="text-[#5B6477]">Số dư ví còn lại</span>
+                  <span className="font-bold text-[#001743] tabular-nums">
+                    {formatVnd(
+                      typeof completedTx.balanceAfter === "number"
+                        ? completedTx.balanceAfter
+                        : remainingBalanceAfterWithdraw
+                    )}
+                  </span>
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={onClose}
-                disabled={loading}
-                style={{
-                  padding: "12px",
-                  borderRadius: 8,
-                  border: "1.5px solid #D1D5DB",
-                  background: "#FFFFFF",
-                  color: "#374151",
-                  fontSize: 13.5,
-                  fontWeight: 700,
-                  cursor: loading ? "not-allowed" : "pointer",
-                }}
+                style={WALLET_PRIMARY_BTN_STYLE}
+                className={`min-h-[46px] w-full cursor-pointer rounded-full text-sm font-semibold text-white transition-transform hover:-translate-y-px ${WALLET_FOCUS_RING}`}
               >
-                Hủy bỏ
-              </button>
-              <button
-                type="submit"
-                disabled={loading || amount < 10_000 || amount > availableBalance || !accountNumber || !accountHolderName}
-                style={{
-                  padding: "12px",
-                  borderRadius: 8,
-                  border: "none",
-                  background:
-                    loading || amount < 10_000 || amount > availableBalance || !accountNumber || !accountHolderName
-                      ? "#9CA3AF"
-                      : "linear-gradient(135deg, #001743 0%, #0A2566 100%)",
-                  color: "#FFFFFF",
-                  fontSize: 14,
-                  fontWeight: 800,
-                  cursor:
-                    loading || amount < 10_000 || amount > availableBalance || !accountNumber || !accountHolderName
-                      ? "not-allowed"
-                      : "pointer",
-                  boxShadow:
-                    loading || amount < 10_000 || amount > availableBalance || !accountNumber || !accountHolderName
-                      ? "none"
-                      : "0 4px 14px rgba(0, 23, 67, 0.25)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                }}
-              >
-                {loading ? (
-                  <>
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      style={{ animation: "spin 1s linear infinite" }}
-                    >
-                      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-                    </svg>
-                    Đang gửi lệnh rút...
-                  </>
-                ) : (
-                  `Xác nhận rút tiền →`
-                )}
+                Hoàn tất &amp; đóng
               </button>
             </div>
-          </form>
-        )}
+          )}
+        </div>
       </div>
-
-      <style>{`
-        @keyframes spin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
     </div>
   );
-};
+}
+
+export default WithdrawModal;

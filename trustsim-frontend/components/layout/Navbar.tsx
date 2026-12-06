@@ -11,10 +11,35 @@ import { DepositModal } from "@/components/wallet/DepositModal";
 import type { WalletDto } from "@/types/wallet";
 import {
   getMyNotifications,
+  getUnreadNotificationCount,
   markNotificationAsRead,
+  getNotificationVisualMeta,
+  getNotificationDestination,
   type NotificationItemDto,
 } from "@/services/notificationService";
 import { notificationHubService } from "@/services/notificationHubService";
+import {
+  Bell,
+  CheckCheck,
+  Check,
+  ExternalLink,
+  Clock,
+  Sparkles as SparklesIcon,
+  Gavel,
+  Wallet as WalletIcon,
+  FileText,
+  ShieldCheck,
+  ArrowRight,
+  Inbox,
+  ChevronDown,
+  Plus,
+  Bot,
+  HelpCircle,
+  Home,
+  Scale,
+  X,
+} from "lucide-react";
+import QuickAiValuationModal from "@/components/ai/QuickAiValuationModal";
 
 /* ─── 100% Crisp Line SVG Icons ──────────────────────────── */
 const Icons = {
@@ -105,6 +130,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [quickValuationOpen, setQuickValuationOpen] = useState(false);
   const [user, setUser] = useState<AuthResponseDto | null>(null);
   const pathname = usePathname();
   const supportRef = useRef<HTMLDivElement>(null);
@@ -160,220 +186,266 @@ export const Navbar: React.FC<NavbarProps> = () => {
 
   return (
     <>
-      <header
-        style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: 1000,
-          height: 64,
-          transition: "all 0.25s ease",
-          background: scrolled ? "rgba(255, 255, 255, 0.98)" : "#FFFFFF",
-          backdropFilter: scrolled ? "blur(12px)" : "none",
-          borderBottom: "1px solid #E5E7EB",
-          boxShadow: scrolled ? "0 2px 12px rgba(0, 23, 67, 0.05)" : "none",
-        }}
-      >
-        {/* 3-column layout: Left | Center (absolute) | Right */}
-        <div style={{ maxWidth: 1200, margin: "0 auto", padding: "0 20px", display: "flex", alignItems: "center", height: "100%", width: "100%", position: "relative" }}>
+      <QuickAiValuationModal
+        isOpen={quickValuationOpen}
+        onClose={() => setQuickValuationOpen(false)}
+      />
 
+      <header
+        className="fixed top-0 left-0 right-0 z-[1000] pt-2.5 px-3 sm:px-6 pointer-events-none"
+      >
+        <div
+          className={`pointer-events-auto max-w-[1180px] mx-auto h-[52px] pl-4 pr-2 sm:pl-5 rounded-full flex items-center justify-between gap-4 border transition-all duration-300 backdrop-blur-xl ${
+            scrolled
+              ? "bg-white/90 border-slate-200/80 shadow-[0_8px_30px_rgba(0,23,67,0.10)]"
+              : "bg-white/70 border-white/80 shadow-[0_4px_24px_rgba(0,23,67,0.06)]"
+          }`}
+        >
           {/* ═══ 1. BÊN TRÁI: LOGO ═══ */}
-          <Link href="/" style={{ textDecoration: "none", display: "flex", alignItems: "center", flexShrink: 0 }}>
+          <Link href="/" className="flex items-center gap-2.5 shrink-0 select-none">
             <Image
               src="/logo/TrustSim-Logo.png"
               alt="TrustSim Logo"
               width={130}
               height={34}
               priority
-              style={{ height: 32, width: "auto", objectFit: "contain" }}
+              className="h-8 w-auto object-contain"
             />
           </Link>
 
-          {/* ═══ 2. CENTER (ABSOLUTE): NAV LINKS ═══ */}
-          <nav className="desktop-nav" style={{
-            position: "absolute",
-            left: "50%",
-            transform: "translateX(-50%)",
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-          }}>
+          {/* ═══ 2. CENTER: NAV LINKS (FLEXIBLE, NO OVERLAP) ═══ */}
+          <nav className="hidden xl:flex items-center gap-1 xl:gap-1.5">
+            <Link
+              href="/"
+              aria-current={pathname === "/" ? "page" : undefined}
+              className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-all duration-150 flex items-center gap-1.5 ${
+                pathname === "/"
+                  ? "bg-[#001743]/[0.07] text-[#001743] font-bold"
+                  : "text-slate-600 hover:text-[#001743] hover:bg-slate-50"
+              }`}
+            >
+              <Home size={14} />
+              <span>Trang Chủ</span>
+            </Link>
+
             {/* Sàn Đấu Giá */}
             <Link
               href="/auctions"
-              style={{
-                padding: "8px 18px",
-                borderRadius: 6,
-                color: pathname?.startsWith("/auctions") ? "#E4011E" : "#4B5563",
-                background: pathname?.startsWith("/auctions") ? "rgba(228,1,30,0.06)" : "transparent",
-                fontSize: 14,
-                fontWeight: pathname?.startsWith("/auctions") ? 700 : 500,
-                textDecoration: "none",
-                display: "flex",
-                alignItems: "center",
-                gap: 7,
-                transition: "color 0.15s, background 0.15s",
-                whiteSpace: "nowrap",
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.color = "#001743"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.color = pathname?.startsWith("/auctions") ? "#E4011E" : "#4B5563"; }}
+              className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-all duration-150 flex items-center gap-2 ${
+                pathname?.startsWith("/auctions")
+                  ? "bg-rose-50 text-[#E4011E] font-bold"
+                  : "text-slate-600 hover:text-[#001743] hover:bg-slate-50"
+              }`}
             >
-              Sàn Đấu Giá
-              {/* Solid live dot */}
-              <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#E4011E", flexShrink: 0, display: "inline-block" }} />
+              <span>Sàn Đấu Giá</span>
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#E4011E]" />
+              </span>
             </Link>
 
-            {/* Định Giá AI */}
-            <Link
-              href="/#ai-valuation"
-              style={{
-                padding: "8px 16px",
-                borderRadius: 6,
-                color: "#4B5563",
-                fontSize: 14,
-                fontWeight: 500,
-                textDecoration: "none",
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
-                transition: "color 0.15s",
-                whiteSpace: "nowrap",
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.color = "#001743"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.color = "#4B5563"; }}
+            {/* Định Giá SIM (Mở Cửa Sổ Thẩm Định Tự Động) */}
+            <button
+              type="button"
+              onClick={() => setQuickValuationOpen(true)}
+              className="px-3 py-1.5 rounded-full text-xs sm:text-sm font-semibold text-slate-600 hover:text-purple-700 hover:bg-purple-50/70 transition-all duration-150 flex items-center gap-1.5 cursor-pointer"
+              title="Thẩm định giá trị thị trường của số SIM"
             >
-              <span style={{ color: "#8B5CF6", display: "flex" }}><Icons.Sparkles /></span>
-              Định Giá AI
-              {/* Tighter pill badge */}
-              <span style={{
-                fontSize: 9,
-                fontWeight: 800,
-                color: "#7C3AED",
-                background: "#EDE9FE",
-                padding: "1px 4px",
-                borderRadius: 99,
-                textTransform: "uppercase",
-                letterSpacing: "0.02em",
-                lineHeight: 1.4,
-              }}>MỚI</span>
-            </Link>
+              <SparklesIcon size={14} className="text-purple-600" />
+              <span>Định Giá SIM</span>
+              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-purple-100 text-purple-800 tracking-wider">
+                TỰ ĐỘNG
+              </span>
+            </button>
 
-            {/* Hỗ Trợ dropdown */}
-            <div ref={supportRef} style={{ position: "relative" }}>
+            {/* Hỗ Trợ & Cố Vấn Dropdown */}
+            <div ref={supportRef} className="relative">
               <button
+                type="button"
                 onClick={() => setSupportOpen(!supportOpen)}
-                style={{
-                  padding: "8px 16px",
-                  borderRadius: 6,
-                  color: supportOpen ? "#001743" : "#4B5563",
-                  background: "transparent",
-                  fontSize: 14,
-                  fontWeight: 500,
-                  border: "none",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 5,
-                  transition: "color 0.15s",
-                  whiteSpace: "nowrap",
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.color = "#001743"; }}
-                onMouseLeave={(e) => { if (!supportOpen) e.currentTarget.style.color = "#4B5563"; }}
+                className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-all duration-150 flex items-center gap-1.5 cursor-pointer ${
+                  supportOpen
+                    ? "bg-slate-100 text-[#001743]"
+                    : "text-slate-600 hover:text-[#001743] hover:bg-slate-50"
+                }`}
               >
-                Hỗ Trợ
-                <span style={{ transform: supportOpen ? "rotate(180deg)" : "rotate(0)", transition: "transform 0.2s", display: "flex" }}>
-                  <Icons.ChevronDown />
-                </span>
+                <span>Hỗ Trợ</span>
+                <ChevronDown
+                  size={13}
+                  className={`transition-transform duration-200 text-slate-400 ${
+                    supportOpen ? "rotate-180 text-[#001743]" : ""
+                  }`}
+                />
               </button>
+
               {supportOpen && (
-                <div style={{
-                  position: "absolute",
-                  top: "calc(100% + 6px)",
-                  left: 0,
-                  width: 220,
-                  background: "#FFFFFF",
-                  border: "1px solid #E5E7EB",
-                  borderRadius: 8,
-                  padding: 6,
-                  boxShadow: "0 10px 28px rgba(0,23,67,0.08)",
-                  zIndex: 1001,
-                }}>
-                  {[
-                    { label: "Quy trình 5 bước", desc: "Đấu giá & chuyển nhượng", href: "/#how-it-works" },
-                    { label: "Quy chế & Bảo mật", desc: "Cơ chế ký quỹ bảo đảm", href: "/#security" },
-                    { label: "Câu hỏi thường gặp", desc: "Giải đáp thắc mắc (FAQ)", href: "/#faq" },
-                    { label: "Liên hệ hỗ trợ", desc: "Tổng đài & Tư vấn viên", href: "/#contact" },
-                  ].map((item) => (
+                <div className="absolute top-[calc(100%+8px)] left-0 w-80 bg-white border border-slate-200/90 rounded-2xl p-2.5 shadow-2xl z-[1001] animate-in fade-in zoom-in-95 duration-150 space-y-1">
+                  {/* Shortcut Cố Vấn Trực Tuyến */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSupportOpen(false);
+                      if (typeof window !== "undefined") {
+                        window.dispatchEvent(new CustomEvent("open_ai_chat"));
+                      }
+                    }}
+                    className="w-full text-left p-2.5 rounded-xl bg-gradient-to-r from-rose-50/70 via-purple-50/50 to-blue-50/40 hover:from-rose-100/80 hover:to-purple-100/70 border border-rose-100/80 flex items-center justify-between group transition-colors cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-xs font-bold text-[#001743] flex items-center gap-1.5">
+                        <SparklesIcon size={13} className="text-[#E4011E]" />
+                        <span>Cố Vấn SIM &amp; Phong Thủy</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">Tư vấn chọn số hợp tuổi &amp; phát tài 24/7</div>
+                    </div>
+                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#E4011E] text-white">
+                      TƯ VẤN
+                    </span>
+                  </button>
+
+                  <div className="h-px bg-slate-100 my-1" />
+
+                  {/* Danh sách liên kết Pháp Lý & Hỗ Trợ */}
+                  <div className="space-y-0.5">
                     <Link
-                      key={item.href}
-                      href={item.href}
+                      href="/regulations"
                       onClick={() => setSupportOpen(false)}
-                      style={{ display: "block", padding: "8px 12px", borderRadius: 6, textDecoration: "none", transition: "background 0.15s" }}
-                      onMouseEnter={(e) => { e.currentTarget.style.background = "#F8F9FA"; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                      className="flex items-start gap-2.5 p-2 rounded-xl hover:bg-slate-50 transition-colors group"
                     >
-                      <div style={{ fontSize: 13, fontWeight: 700, color: "#001743" }}>{item.label}</div>
-                      <div style={{ fontSize: 11, color: "#6B7280", marginTop: 1 }}>{item.desc}</div>
+                      <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-blue-100 transition-colors">
+                        <FileText size={14} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-[#001743] group-hover:text-blue-700 transition-colors flex items-center justify-between">
+                          <span>Quy Chế Sàn Đấu Giá</span>
+                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-blue-100 text-blue-800">
+                            NĂM 2026
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                          Văn bản pháp lý &amp; quy định vận hành sàn
+                        </div>
+                      </div>
                     </Link>
-                  ))}
+
+                    <Link
+                      href="/regulations#escrow"
+                      onClick={() => setSupportOpen(false)}
+                      className="flex items-start gap-2.5 p-2 rounded-xl hover:bg-slate-50 transition-colors group"
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-emerald-100 transition-colors">
+                        <ShieldCheck size={14} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-[#001743] group-hover:text-emerald-700 transition-colors flex items-center justify-between">
+                          <span>Bảo Đảm Ký Quỹ 100%</span>
+                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800">
+                            AN TOÀN
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                          Tài khoản phong tỏa độc lập &amp; hoàn cọc tức thì
+                        </div>
+                      </div>
+                    </Link>
+
+                    <Link
+                      href="/regulations#auction-rules"
+                      onClick={() => setSupportOpen(false)}
+                      className="flex items-start gap-2.5 p-2 rounded-xl hover:bg-slate-50 transition-colors group"
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-amber-100 transition-colors">
+                        <Gavel size={14} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-[#001743] group-hover:text-amber-700 transition-colors">
+                          Luật Đấu Giá &amp; Bù Giờ Phút Chót
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                          Đấu giá tăng, giảm dần &amp; bù giờ tự động
+                        </div>
+                      </div>
+                    </Link>
+
+                    <Link
+                      href="/regulations#runner-up"
+                      onClick={() => setSupportOpen(false)}
+                      className="flex items-start gap-2.5 p-2 rounded-xl hover:bg-slate-50 transition-colors group"
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-700 flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-rose-100 transition-colors">
+                        <Scale size={14} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-[#001743] group-hover:text-rose-700 transition-colors">
+                          Chế Tài Phạt Cọc &amp; Quyền Á Quân
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                          Phạt bùng cọc 50/50 &amp; quyền nhận mua người về nhì
+                        </div>
+                      </div>
+                    </Link>
+
+                    <Link
+                      href="/regulations#faq"
+                      onClick={() => setSupportOpen(false)}
+                      className="flex items-start gap-2.5 p-2 rounded-xl hover:bg-slate-50 transition-colors group"
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-slate-200 transition-colors">
+                        <HelpCircle size={14} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-[#001743] group-hover:text-slate-900 transition-colors">
+                          Giải Đáp Thắc Mắc &amp; Trợ Giúp
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                          10 tình huống thực tế &amp; giải quyết tranh chấp
+                        </div>
+                      </div>
+                    </Link>
+                  </div>
+
+                  {/* Hotline hỗ trợ nhanh */}
+                  <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between px-2 text-[11px] text-slate-500">
+                    <span>Tổng đài pháp lý:</span>
+                    <a
+                      href="tel:19006868"
+                      className="font-mono font-bold text-[#001743] hover:text-[#E4011E] transition-colors"
+                    >
+                      1900 6868
+                    </a>
+                  </div>
                 </div>
               )}
             </div>
           </nav>
 
           {/* ═══ 3. BÊN PHẢI: ACTIONS & ACCOUNT MENU ═══ */}
-          <div className="desktop-nav" style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
+          <div className="hidden xl:flex items-center gap-2.5">
             {!user ? (
-              <>
+              <div className="flex items-center gap-2">
                 <Link
                   href="/login"
-                  style={{
-                    padding: "7px 14px",
-                    borderRadius: 6,
-                    color: "#374151",
-                    fontSize: 14,
-                    fontWeight: 500,
-                    textDecoration: "none",
-                    transition: "background 0.15s",
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = "#F3F4F6"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                  className="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold text-slate-700 hover:text-[#001743] hover:bg-slate-100 transition-colors"
                 >
                   Đăng nhập
                 </Link>
                 <Link
                   href="/register"
-                  className="btn-red"
-                  style={{ padding: "7px 16px", fontSize: 14, fontWeight: 700, borderRadius: 6 }}
+                  className="px-5 py-2 rounded-full text-xs sm:text-sm font-bold bg-gradient-to-b from-[#0B2A6B] to-[#001743] hover:from-[#12358A] hover:to-[#001743] active:scale-[0.98] text-white transition-all shadow-[0_4px_14px_rgba(0,23,67,0.30)]"
                 >
                   Đăng ký
                 </Link>
-              </>
+              </div>
             ) : (
-              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                {/* Compact icon-only: Đăng bán SIM */}
+              <div className="flex items-center gap-2">
+                {/* CTA đưa người dùng về kho SIM để chọn đúng SIM trước khi mở phiên */}
                 <Link
                   href="/profile?tab=auctions"
-                  title="Đăng bán SIM"
-                  aria-label="Đăng bán SIM"
-                  style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: "50%",
-                    background: "#001743",
-                    color: "#FFFFFF",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    textDecoration: "none",
-                    flexShrink: 0,
-                    transition: "background 0.15s",
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = "#002a6b"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = "#001743"; }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#001743] hover:bg-[#00266B] active:scale-[0.99] text-white text-xs font-bold transition-all shadow-2xs"
+                  title="Đăng bán SIM lên sàn đấu giá"
                 >
-                  <Icons.Plus />
+                  <Plus size={13} strokeWidth={2.5} />
+                  <span>Đăng bán SIM</span>
                 </Link>
 
                 {/* Bell notification */}
@@ -385,19 +457,12 @@ export const Navbar: React.FC<NavbarProps> = () => {
             )}
           </div>
 
-          {/* Mobile Menu Toggle Button */}
+          {/* ═══ 4. MOBILE HAMBURGER BUTTON ═══ */}
           <button
-            className="mobile-toggle-btn"
+            type="button"
+            className="xl:hidden flex items-center justify-center p-2 text-[#001743] hover:bg-slate-100 rounded-xl transition-colors"
             onClick={() => setMobileOpen(!mobileOpen)}
             aria-label="Toggle menu"
-            style={{
-              display: "none",
-              background: "none",
-              border: "none",
-              color: "#001743",
-              cursor: "pointer",
-              padding: 6,
-            }}
           >
             <MenuIcon />
           </button>
@@ -406,85 +471,181 @@ export const Navbar: React.FC<NavbarProps> = () => {
 
       {/* ═══ MOBILE DRAWER ═══ */}
       {mobileOpen && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 999,
-            background: "#FFFFFF",
-            display: "flex",
-            flexDirection: "column",
-            padding: "84px 24px 32px",
-            gap: 10,
-          }}
-        >
+        <div className="fixed inset-0 z-[1050] bg-white flex flex-col p-6 pt-20 gap-3 xl:hidden overflow-y-auto animate-in slide-in-from-right duration-200">
+          <Link
+            href="/"
+            onClick={() => setMobileOpen(false)}
+            aria-current={pathname === "/" ? "page" : undefined}
+            className={`p-3.5 rounded-xl font-bold text-sm flex items-center gap-2 border ${
+              pathname === "/"
+                ? "border-slate-200 bg-slate-100 text-[#001743]"
+                : "border-transparent text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <Home size={17} />
+            <span>Trang Chủ</span>
+          </Link>
+
           <Link
             href="/auctions"
             onClick={() => setMobileOpen(false)}
-            style={{ padding: "12px 16px", borderRadius: 6, color: "#E4011E", fontSize: 15, fontWeight: 700, textDecoration: "none", background: "rgba(228, 1, 30, 0.06)" }}
+            aria-current={pathname?.startsWith("/auctions") ? "page" : undefined}
+            className={`p-3.5 rounded-xl font-bold text-sm flex items-center justify-between border ${
+              pathname?.startsWith("/auctions")
+                ? "border-rose-100 bg-rose-50 text-[#E4011E]"
+                : "border-transparent text-slate-700 hover:bg-slate-50"
+            }`}
           >
-            Sàn Đấu Giá Trực Tuyến
+            <span>Sàn Đấu Giá Trực Tuyến</span>
+            <span className="w-2 h-2 rounded-full bg-[#E4011E] animate-pulse" />
           </Link>
-          <Link
-            href="/#ai-valuation"
-            onClick={() => setMobileOpen(false)}
-            style={{ padding: "12px 16px", borderRadius: 6, color: "#8B5CF6", fontSize: 15, fontWeight: 700, textDecoration: "none", background: "#F5F3FF" }}
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setQuickValuationOpen(true);
+            }}
+            className="p-3.5 rounded-xl bg-purple-50 text-purple-800 font-bold text-sm text-left flex items-center justify-between cursor-pointer border border-purple-200/60"
           >
-            Định Giá SIM bằng AI
-          </Link>
-          <Link
-            href="/#how-it-works"
-            onClick={() => setMobileOpen(false)}
-            style={{ padding: "12px 16px", borderRadius: 6, color: "#4B5563", fontSize: 15, fontWeight: 600, textDecoration: "none" }}
+            <span className="flex items-center gap-2">
+              <SparklesIcon size={16} className="text-purple-600" />
+              <span>Thẩm Định Giá SIM Tự Động</span>
+            </span>
+            <span className="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-purple-200 text-purple-900">MIỄN PHÍ</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("open_ai_chat"));
+              }
+            }}
+            className="p-3.5 rounded-xl bg-slate-50 hover:bg-rose-50 text-slate-800 font-bold text-sm text-left flex items-center justify-between cursor-pointer border border-slate-200"
           >
-            Quy trình & Hướng dẫn
-          </Link>
+            <span className="flex items-center gap-2">
+              <Bot size={16} className="text-[#E4011E]" />
+              <span>Cố Vấn SIM &amp; Phong Thủy</span>
+            </span>
+            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-[#E4011E]">TƯ VẤN</span>
+          </button>
+
+          <div className="pt-2">
+            <div className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider px-2 mb-1.5">
+              Pháp Lý &amp; Quy Chế Sàn
+            </div>
+            <div className="space-y-1">
+              <Link
+                href="/regulations"
+                onClick={() => setMobileOpen(false)}
+                className="p-3 rounded-xl bg-slate-50 hover:bg-blue-50 text-slate-800 font-semibold text-xs flex items-center justify-between border border-slate-200/70"
+              >
+                <span className="flex items-center gap-2 font-bold text-[#001743]">
+                  <FileText size={15} className="text-blue-700" />
+                  <span>Quy Chế Sàn Đấu Giá</span>
+                </span>
+                <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-blue-100 text-blue-800">
+                  NĂM 2026
+                </span>
+              </Link>
+
+              <Link
+                href="/regulations#escrow"
+                onClick={() => setMobileOpen(false)}
+                className="p-2.5 rounded-xl text-slate-700 hover:bg-slate-50 text-xs font-semibold flex items-center gap-2"
+              >
+                <ShieldCheck size={15} className="text-emerald-600" />
+                <span>Bảo Đảm Ký Quỹ 100%</span>
+              </Link>
+
+              <Link
+                href="/regulations#auction-rules"
+                onClick={() => setMobileOpen(false)}
+                className="p-2.5 rounded-xl text-slate-700 hover:bg-slate-50 text-xs font-semibold flex items-center gap-2"
+              >
+                <Gavel size={15} className="text-amber-600" />
+                <span>Luật Đấu Giá &amp; Bù Giờ Phút Chót</span>
+              </Link>
+
+              <Link
+                href="/regulations#runner-up"
+                onClick={() => setMobileOpen(false)}
+                className="p-2.5 rounded-xl text-slate-700 hover:bg-slate-50 text-xs font-semibold flex items-center gap-2"
+              >
+                <Scale size={15} className="text-rose-600" />
+                <span>Chế Tài Phạt Cọc &amp; Quyền Á Quân</span>
+              </Link>
+
+              <Link
+                href="/regulations#faq"
+                onClick={() => setMobileOpen(false)}
+                className="p-2.5 rounded-xl text-slate-700 hover:bg-slate-50 text-xs font-semibold flex items-center gap-2"
+              >
+                <HelpCircle size={15} className="text-slate-600" />
+                <span>Giải Đáp Thắc Mắc &amp; Trợ Giúp</span>
+              </Link>
+            </div>
+          </div>
 
           {isAdmin && (
             <Link
               href="/admin"
               onClick={() => setMobileOpen(false)}
-              style={{ padding: "12px 16px", borderRadius: 6, color: "#001743", fontSize: 15, fontWeight: 700, textDecoration: "none", background: "#F3F4F6" }}
+              className="p-3.5 rounded-xl bg-[#001743] text-white font-bold text-sm flex items-center justify-between shadow-xs"
             >
-              Trang Quản Trị Hệ Thống
+              <span>Trang Quản Trị Hệ Thống</span>
+              <span className="text-[10px] font-bold bg-white/20 px-2 py-0.5 rounded">QUẢN TRỊ VIÊN</span>
             </Link>
           )}
 
-          <div style={{ height: 1, background: "#E5E7EB", margin: "8px 0" }} />
+          <div className="h-px bg-slate-100 my-2" />
 
           {!user ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="flex flex-col gap-2.5 pt-2">
               <Link
                 href="/login"
                 onClick={() => setMobileOpen(false)}
-                style={{ padding: "12px 16px", borderRadius: 6, color: "#001743", fontSize: 15, fontWeight: 700, textAlign: "center", textDecoration: "none", background: "#F3F4F6" }}
+                className="py-3 px-4 rounded-xl text-center text-sm font-bold text-[#001743] bg-slate-100 hover:bg-slate-200 transition-colors"
               >
                 Đăng nhập
               </Link>
               <Link
                 href="/register"
                 onClick={() => setMobileOpen(false)}
-                className="btn-red"
-                style={{ padding: "12px 16px", borderRadius: 6, fontSize: 15, fontWeight: 700, textAlign: "center", justifyContent: "center" }}
+                className="py-3 px-4 rounded-xl text-center text-sm font-bold text-white bg-[#E4011E] hover:bg-[#C00119] shadow-xs transition-colors"
               >
                 Đăng ký tài khoản
               </Link>
             </div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ padding: "10px 14px", background: "#F8F9FA", borderRadius: 6, fontSize: 13, color: "#001743", fontWeight: 700 }}>
-                Xin chào, {user.fullName || user.userName}
+            <div className="space-y-2 pt-2">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-600">
+                Đăng nhập với tư cách: <strong className="text-[#001743] block mt-0.5">{user.fullName || user.userName}</strong>
               </div>
-              <Link href="/profile" onClick={() => setMobileOpen(false)} style={{ padding: "10px 14px", color: "#001743", textDecoration: "none", fontSize: 14 }}>
-                Hồ sơ cá nhân & Quản lý ví
+              <Link
+                href="/profile?tab=auctions"
+                onClick={() => setMobileOpen(false)}
+                className="p-3 rounded-xl bg-[#001743] text-white text-xs font-bold text-center block"
+              >
+                + Đăng bán SIM
+              </Link>
+              <Link
+                href="/profile"
+                onClick={() => setMobileOpen(false)}
+                className="p-3 rounded-xl text-slate-700 text-xs font-semibold block hover:bg-slate-50"
+              >
+                Hồ sơ cá nhân &amp; Quản lý ví
               </Link>
               <button
+                type="button"
                 onClick={async () => {
                   await authService.logout();
                   setMobileOpen(false);
                   window.location.href = "/login";
                 }}
-                style={{ padding: "10px 14px", color: "#E4011E", background: "none", border: "none", textAlign: "left", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
+                className="w-full p-3 rounded-xl text-rose-600 text-xs font-bold text-left hover:bg-rose-50 transition-colors"
               >
                 Đăng xuất
               </button>
@@ -492,23 +653,15 @@ export const Navbar: React.FC<NavbarProps> = () => {
           )}
 
           <button
+            type="button"
             onClick={() => setMobileOpen(false)}
             aria-label="Close menu"
-            style={{ position: "absolute", top: 18, right: 18, background: "none", border: "none", color: "#001743", cursor: "pointer", fontSize: 26, padding: 4 }}
+            className="absolute top-5 right-5 p-2 text-slate-400 hover:text-[#001743] rounded-xl hover:bg-slate-100 transition-colors"
           >
-            ✕
+            <X size={20} />
           </button>
         </div>
       )}
-
-      <style>{`
-        .desktop-nav { display: flex !important; }
-        .mobile-toggle-btn { display: none !important; }
-        @media (max-width: 860px) {
-          .desktop-nav { display: none !important; }
-          .mobile-toggle-btn { display: flex !important; }
-        }
-      `}</style>
     </>
   );
 };
@@ -535,11 +688,12 @@ function formatRelativeTime(dateStr?: string) {
   }
 }
 
-function NotificationDropdown() {
+export function NotificationDropdown() {
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItemDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<"all" | "unread">("all");
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Load real notifications from backend DB
@@ -547,10 +701,13 @@ function NotificationDropdown() {
     if (!authService.isAuthenticated()) return;
     try {
       setLoading(true);
-      const res = await getMyNotifications({ pageIndex: 1, pageSize: 20 });
-      setNotifications(res.items);
-      const unread = res.items.filter((n) => !n.isRead).length;
-      setUnreadCount(unread);
+      const [res, count] = await Promise.all([
+        getMyNotifications({ pageIndex: 1, pageSize: 20 }),
+        getUnreadNotificationCount().catch(() => 0),
+      ]);
+      setNotifications(res.items || []);
+      const computedUnread = (res.items || []).filter((n) => !n.isRead).length;
+      setUnreadCount(typeof count === "number" && count > 0 ? count : computedUnread);
     } catch (err) {
       console.error("[NotificationDropdown] Lỗi tải thông báo:", err);
     } finally {
@@ -567,7 +724,7 @@ function NotificationDropdown() {
     if (!authService.isAuthenticated()) return;
 
     const unsubNotif = notificationHubService.subscribeNotification((newNotif) => {
-      setNotifications((prev) => [newNotif, ...prev]);
+      setNotifications((prev) => [newNotif, ...prev.filter((n) => n.id !== newNotif.id)]);
       setUnreadCount((prev) => prev + 1);
     });
 
@@ -615,211 +772,192 @@ function NotificationDropdown() {
     setOpen(false);
   };
 
+  const filteredNotifications =
+    activeTab === "unread"
+      ? notifications.filter((n) => !n.isRead)
+      : notifications;
+
   return (
-    <div ref={dropdownRef} style={{ position: "relative" }}>
+    <div ref={dropdownRef} className="relative">
       <button
         onClick={() => setOpen(!open)}
         aria-label="Thông báo"
-        style={{
-          width: 34,
-          height: 34,
-          borderRadius: "50%",
-          background: open ? "#F3F4F6" : "transparent",
-          border: "none",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          color: "#374151",
-          cursor: "pointer",
-          position: "relative",
-          transition: "background 0.15s",
-        }}
-        onMouseEnter={(e) => { if (!open) e.currentTarget.style.background = "#F3F4F6"; }}
-        onMouseLeave={(e) => { if (!open) e.currentTarget.style.background = "transparent"; }}
+        className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-150 relative cursor-pointer ${
+          open
+            ? "bg-[#001743] text-white shadow-xs"
+            : "text-slate-700 hover:text-[#001743] hover:bg-slate-100"
+        }`}
       >
-        <Icons.Bell />
+        <Bell size={18} />
         {/* Realtime Unread Badge */}
         {unreadCount > 0 && (
-          <span
-            style={{
-              position: "absolute",
-              top: 2,
-              right: 2,
-              minWidth: 16,
-              height: 16,
-              padding: "0 4px",
-              borderRadius: "10px",
-              background: "#E4011E",
-              border: "1.5px solid #FFFFFF",
-              color: "#FFFFFF",
-              fontSize: 9,
-              fontWeight: 800,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              lineHeight: 1,
-              fontFamily: "monospace",
-            }}
-          >
-            {unreadCount > 9 ? "9+" : unreadCount}
+          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E4011E] border-2 border-white text-white text-[10px] font-black font-mono flex items-center justify-center shadow-xs animate-in zoom-in-75 duration-200">
+            {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
       </button>
 
       {open && (
-        <div
-          style={{
-            position: "absolute",
-            top: "calc(100% + 8px)",
-            right: 0,
-            width: 320,
-            background: "#FFFFFF",
-            border: "1px solid #E5E7EB",
-            borderRadius: 8,
-            boxShadow: "0 10px 30px rgba(0, 23, 67, 0.12)",
-            zIndex: 1002,
-            overflow: "hidden",
-          }}
-        >
-          <div
-            style={{
-              padding: "12px 16px",
-              borderBottom: "1px solid #F3F4F6",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span style={{ fontSize: 13, fontWeight: 800, color: "#001743" }}>Thông báo</span>
+        <div className="absolute top-[calc(100%+8px)] right-0 w-[360px] sm:w-[400px] bg-white border border-slate-200/90 rounded-2xl shadow-2xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+          {/* Header */}
+          <div className="p-4 border-b border-slate-100 bg-white">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-[#001743]/5 text-[#001743] flex items-center justify-center shrink-0">
+                  <Bell size={15} />
+                </div>
+                <h3 className="font-bold text-sm text-[#001743]">Thông báo</h3>
+                {unreadCount > 0 && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 border border-rose-200/80 font-mono">
+                    {unreadCount} mới
+                  </span>
+                )}
+              </div>
               {unreadCount > 0 && (
-                <span
-                  style={{
-                    fontSize: 10,
-                    fontWeight: 700,
-                    padding: "1px 6px",
-                    borderRadius: 10,
-                    background: "rgba(228, 1, 30, 0.1)",
-                    color: "#E4011E",
-                  }}
+                <button
+                  type="button"
+                  onClick={handleMarkAllAsRead}
+                  className="text-[11px] font-semibold text-[#001743] hover:text-[#E4011E] flex items-center gap-1 cursor-pointer transition-colors"
                 >
-                  {unreadCount} mới
-                </span>
+                  <CheckCheck size={13} />
+                  <span>Đọc tất cả</span>
+                </button>
               )}
             </div>
-            {unreadCount > 0 && (
+
+            {/* Quick Filter Tabs */}
+            <div className="flex items-center gap-1.5 p-1 bg-slate-100/80 rounded-xl text-xs font-semibold">
               <button
                 type="button"
-                onClick={handleMarkAllAsRead}
-                style={{
-                  background: "none",
-                  border: "none",
-                  fontSize: 11,
-                  color: "#E4011E",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  padding: 0,
-                }}
+                onClick={() => setActiveTab("all")}
+                className={`flex-1 py-1 px-3 rounded-lg text-center transition-all cursor-pointer ${
+                  activeTab === "all"
+                    ? "bg-white text-[#001743] font-bold shadow-2xs"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
               >
-                Đánh dấu đã đọc
+                Tất cả ({notifications.length})
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => setActiveTab("unread")}
+                className={`flex-1 py-1 px-3 rounded-lg text-center transition-all cursor-pointer ${
+                  activeTab === "unread"
+                    ? "bg-white text-[#001743] font-bold shadow-2xs"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                Chưa đọc ({unreadCount})
+              </button>
+            </div>
           </div>
 
-          <div style={{ maxHeight: 320, overflowY: "auto" }}>
+          {/* List Content */}
+          <div className="max-h-[350px] overflow-y-auto divide-y divide-slate-100">
             {loading ? (
-              <div style={{ padding: "24px 16px", textAlign: "center", color: "#9CA3AF", fontSize: 12 }}>
-                Đang tải thông báo...
+              <div className="py-12 text-center text-slate-400 space-y-2">
+                <div className="w-6 h-6 border-2 border-slate-300 border-t-[#001743] rounded-full animate-spin mx-auto" />
+                <p className="text-xs font-medium">Đang đồng bộ thông báo...</p>
               </div>
-            ) : notifications.length === 0 ? (
-              <div style={{ padding: "32px 16px", textAlign: "center", color: "#9CA3AF" }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: "#6B7280" }}>Không có thông báo mới</div>
-                <div style={{ fontSize: 11, marginTop: 4 }}>Các cập nhật đấu giá và ví sẽ xuất hiện ở đây.</div>
+            ) : filteredNotifications.length === 0 ? (
+              <div className="py-14 px-6 text-center text-slate-400 space-y-2">
+                <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-2">
+                  <Inbox size={20} />
+                </div>
+                <h4 className="text-xs font-bold text-slate-700">
+                  {activeTab === "unread" ? "Không có tin chưa đọc" : "Chưa có thông báo"}
+                </h4>
+                <p className="text-[11px] text-slate-500 max-w-xs mx-auto leading-relaxed">
+                  {activeTab === "unread"
+                    ? "Bạn đã đọc hết tất cả các thông báo trong hòm thư."
+                    : "Các cập nhật về phiên đấu giá, hoàn cọc và ví điện tử sẽ hiển thị tại đây."}
+                </p>
               </div>
             ) : (
-              notifications.map((n) => {
-                const content = (
+              filteredNotifications.map((n) => {
+                const meta = getNotificationVisualMeta(n.notificationType);
+                const ItemContent = (
                   <div
                     key={n.id}
                     onClick={() => handleItemClick(n)}
-                    style={{
-                      padding: "10px 14px",
-                      borderBottom: "1px solid #F9FAFB",
-                      background: !n.isRead ? "rgba(228, 1, 30, 0.03)" : "transparent",
-                      cursor: "pointer",
-                      transition: "background 0.15s",
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = !n.isRead ? "rgba(228, 1, 30, 0.06)" : "#F9FAFB";
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = !n.isRead ? "rgba(228, 1, 30, 0.03)" : "transparent";
-                    }}
+                    className={`p-3.5 flex items-start gap-3 transition-colors cursor-pointer group ${
+                      !n.isRead
+                        ? "bg-rose-50/20 hover:bg-rose-50/40"
+                        : "hover:bg-slate-50/80"
+                    }`}
                   >
-                    <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                      {!n.isRead && (
-                        <span
-                          style={{
-                            width: 6,
-                            height: 6,
-                            borderRadius: "50%",
-                            background: "#E4011E",
-                            marginTop: 5,
-                            flexShrink: 0,
-                          }}
-                        />
+                    {/* Category Icon */}
+                    <div
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border mt-0.5 ${meta.iconBg}`}
+                    >
+                      {meta.category === "auction" ? (
+                        <Gavel size={14} />
+                      ) : meta.category === "wallet" ? (
+                        <WalletIcon size={14} />
+                      ) : meta.category === "contract" ? (
+                        <FileText size={14} />
+                      ) : (
+                        <SparklesIcon size={14} />
                       )}
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 12.5, fontWeight: !n.isRead ? 700 : 500, color: "#001743", lineHeight: 1.35 }}>
+                    </div>
+
+                    {/* Text Body */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2 mb-0.5">
+                        <span
+                          className={`text-xs leading-snug line-clamp-1 ${
+                            !n.isRead
+                              ? "font-bold text-[#001743]"
+                              : "font-semibold text-slate-800"
+                          }`}
+                        >
                           {n.title}
-                        </div>
-                        {n.content && (
-                          <div style={{ fontSize: 11.5, color: "#4B5563", marginTop: 2, lineHeight: 1.3 }}>
-                            {n.content}
-                          </div>
+                        </span>
+                        {!n.isRead && (
+                          <span className="w-2 h-2 rounded-full bg-[#E4011E] ring-2 ring-rose-100 shrink-0 mt-1" />
                         )}
-                        <div style={{ fontSize: 10, color: "#9CA3AF", marginTop: 4 }}>
-                          {formatRelativeTime(n.createdDate)}
-                        </div>
+                      </div>
+
+                      {n.content && (
+                        <p className="text-[11.5px] text-slate-600 line-clamp-2 leading-relaxed">
+                          {n.content}
+                        </p>
+                      )}
+
+                      <div className="flex items-center gap-1.5 mt-2 text-[10px] text-slate-400 font-mono">
+                        <Clock size={11} className="text-slate-400 shrink-0" />
+                        <span>{formatRelativeTime(n.createdDate)}</span>
                       </div>
                     </div>
                   </div>
                 );
 
-                if (n.actionUrl) {
+                const destination = getNotificationDestination(n);
+                if (destination) {
                   return (
                     <Link
                       key={n.id}
-                      href={n.actionUrl}
-                      onClick={() => handleItemClick(n)}
-                      style={{ textDecoration: "none", color: "inherit", display: "block" }}
+                      href={destination}
+                      className="block text-inherit no-underline"
                     >
-                      {content}
+                      {ItemContent}
                     </Link>
                   );
                 }
 
-                return content;
+                return ItemContent;
               })
             )}
           </div>
 
+          {/* Footer View All */}
           <Link
-            href="/profile?tab=bids"
+            href="/notifications"
             onClick={() => setOpen(false)}
-            style={{
-              display: "block",
-              padding: "10px",
-              textAlign: "center",
-              fontSize: 12,
-              fontWeight: 700,
-              color: "#001743",
-              background: "#F8F9FA",
-              textDecoration: "none",
-              borderTop: "1px solid #E5E7EB",
-            }}
+            className="w-full py-3 px-4 bg-slate-50 hover:bg-slate-100/90 text-center font-bold text-xs text-[#001743] border-t border-slate-100 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
-            Quản lý tài khoản &amp; Hoạt động →
+            <span>Xem tất cả thông báo ({notifications.length})</span>
+            <ArrowRight size={13} className="text-[#001743]" />
           </Link>
         </div>
       )}
@@ -830,12 +968,12 @@ function NotificationDropdown() {
 /* ═══════════════════════════════════════════════════════════════
    SUBCOMPONENT: User Menu Dropdown (Menu tài khoản sang trọng)
 ═══════════════════════════════════════════════════════════════ */
-function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isAdmin: boolean }) {
+export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isAdmin: boolean }) {
   const [open, setOpen] = useState(false);
   const [wallet, setWallet] = useState<WalletDto | null>(null);
   const [depositModalOpen, setDepositModalOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const displayName = user.fullName || user.userName || "User";
+  const displayName = user.fullName || user.userName || "Thành viên";
   const initialChar = displayName.charAt(0).toUpperCase();
 
   const fetchWallet = () => {
@@ -985,7 +1123,7 @@ function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isAdmin: b
                 </div>
                 {isAdmin ? (
                   <span style={{ fontSize: 9, background: "#001743", color: "#FFFFFF", padding: "1px 5px", borderRadius: 3, fontWeight: 800, marginTop: 3, display: "inline-block" }}>
-                    ADMINISTRATOR
+                    QUẢN TRỊ VIÊN HỆ THỐNG
                   </span>
                 ) : (
                   <span style={{ fontSize: 9, background: "#EFF6FF", color: "#2563EB", padding: "1px 5px", borderRadius: 3, fontWeight: 700, marginTop: 3, display: "inline-block" }}>
@@ -1020,7 +1158,7 @@ function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isAdmin: b
                   cursor: "pointer",
                 }}
               >
-                + Nạp
+                + Nạp tiền
               </button>
             </div>
 
@@ -1033,7 +1171,7 @@ function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isAdmin: b
               { icon: <Icons.Wallet />, label: "Lịch sử biến động ví", href: "/profile?tab=transactions" },
               { icon: <Icons.FileText />, label: "Hợp đồng điện tử", href: "/profile?tab=contracts" },
               { icon: <Icons.Settings />, label: "Cài đặt & Bảo mật", href: "/profile?tab=settings" },
-              ...(isAdmin ? [{ icon: <Icons.Shield />, label: "Trang Quản trị (Admin)", href: "/admin" }] : []),
+              ...(isAdmin ? [{ icon: <Icons.Shield />, label: "Bảng Điều Khiển Quản Trị", href: "/admin" }] : []),
             ].map((item) => (
               <Link
                 key={item.href}

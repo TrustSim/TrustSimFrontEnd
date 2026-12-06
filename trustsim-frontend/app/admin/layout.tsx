@@ -1,99 +1,74 @@
+/* Hallmark · pre-emit critique: P5 H4 E4 S5 R5 V4 */
 "use client";
-import React, { Suspense, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { Bell } from "lucide-react";
+
+import React, { Suspense, useEffect, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Menu } from "lucide-react";
+import { App as AntApp, ConfigProvider } from "antd";
+import viVN from "antd/locale/vi_VN";
 import AdminSidebar from "@/components/admin/AdminSidebar";
 import { AuthSessionGuard } from "@/components/auth/AuthSessionGuard";
-
-const TAB_LABELS: Record<string, string> = {
-  dashboard: "Tổng quan hệ thống",
-  sims: "Quản lý kho SIM",
-  auctions: "Quản lý phiên đấu giá",
-  categories: "Danh mục & Định giá SIM",
-  carriers: "Nhà mạng & Dải đầu số",
-  transactions: "Giao dịch ký quỹ",
-  customers: "Quản lý Khách hàng & Tài chính Ví",
-  staff: "Quản lý Nhân sự & Quản trị viên",
-  users: "Quản lý Khách hàng",
-  ekyc: "Phê duyệt hồ sơ eKYC",
-  disputes: "Giải quyết khiếu nại & Trọng tài",
-  documents: "Quản lý Tài liệu & Chính sách",
-  anomalies: "AI Giám sát bất thường & Gian lận",
-  settings: "Cài đặt & Cấu hình sàn",
-};
+import { NotificationDropdown, UserMenuDropdown } from "@/components/layout/Navbar";
+import { authService } from "@/services/authService";
+import type { AuthResponseDto } from "@/types/auth";
 
 function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   const searchParams = useSearchParams();
+  const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [user, setUser] = useState<AuthResponseDto | null>(null);
+  const routeTab = pathname?.split("/")[2];
+  const currentTab = searchParams?.get("tab") || routeTab || "dashboard";
 
-  // Active tab determination
-  const currentTab = searchParams?.get("tab") || "dashboard";
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 1023px)").matches) setCollapsed(true);
+  }, []);
+
+  useEffect(() => {
+    const syncUser = () => setUser(authService.getUser());
+    syncUser();
+    window.addEventListener("trustsim_auth_change", syncUser);
+    window.addEventListener("storage", syncUser);
+    return () => {
+      window.removeEventListener("trustsim_auth_change", syncUser);
+      window.removeEventListener("storage", syncUser);
+    };
+  }, []);
 
   return (
-    <div className="min-h-screen flex bg-[#F8F9FA] text-[#001743] font-sans antialiased">
-      {/* Modular Admin Sidebar */}
+    <div className="admin-shell min-h-screen flex text-[#001743] font-sans antialiased overflow-x-hidden">
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/45 backdrop-blur-xs lg:hidden"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       <AdminSidebar
         collapsed={collapsed}
-        onToggleCollapse={() => setCollapsed(!collapsed)}
+        onToggleCollapse={() => setCollapsed((value) => !value)}
         currentTab={currentTab}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
       />
-
-      {/* Main Container */}
-      <div
-        className={`flex-1 flex flex-col min-h-screen transition-all duration-300 ease-in-out ${
-          collapsed ? "ml-[68px]" : "ml-[250px]"
-        }`}
-      >
-        {/* Top Header */}
-        <header className="sticky top-0 z-30 h-14 bg-white border-b border-slate-200 shadow-[0_1px_4px_0_rgba(0,23,67,0.06)] px-6 flex items-center justify-between">
-          {/* Breadcrumb / Title */}
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-400 font-normal">Quản trị</span>
-            <span className="text-slate-300">/</span>
-            <span className="font-semibold text-[#001743] text-xs tracking-tight">
-              {TAB_LABELS[currentTab] || "Quản trị"}
-            </span>
-          </div>
-
-          {/* Header Utilities */}
-          <div className="flex items-center gap-3.5">
-            {/* System Health Pulse */}
-            <div className="hidden sm:flex items-center gap-2 px-2.5 py-0.5 bg-emerald-50/80 text-emerald-700 border border-emerald-200/60 rounded-full text-xs font-medium">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
-              <span>Hệ thống trực tuyến</span>
-            </div>
-
-            {/* Notification Bell */}
-            <div className="relative">
-              <button
-                type="button"
-                className="p-1.5 rounded-lg text-slate-500 hover:text-[#001743] hover:bg-slate-100 transition-colors relative"
-                aria-label="Thông báo"
-              >
-                <Bell size={17} strokeWidth={1.5} />
-                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#E4011E] ring-2 ring-white"></span>
-              </button>
-            </div>
-
-            {/* Admin Avatar + Info */}
-            <div className="flex items-center gap-2.5 pl-3 border-l border-slate-200/60">
-              {/* Initials Avatar */}
-              <div className="w-8 h-8 rounded-full bg-[#001743] flex items-center justify-center shrink-0 shadow-sm">
-                <span className="text-white text-[11px] font-bold tracking-wide select-none">AD</span>
-              </div>
-              <div className="hidden md:block text-left leading-none">
-                <div className="text-xs font-semibold text-[#001743]">Administrator</div>
-                <div className="text-[10px] text-slate-400 mt-0.5">admin@trustsim.vn</div>
-              </div>
-            </div>
+      <div className={`admin-main flex min-h-screen min-w-0 w-full max-w-full flex-1 flex-col transition-[margin] duration-200 ${collapsed ? "lg:ml-[68px]" : "lg:ml-[248px]"}`}>
+        <header className="admin-topbar sticky top-0 z-30 flex h-[60px] items-center justify-between border-b px-3 sm:px-6">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="lg:hidden rounded-md p-2 text-[#001743] hover:bg-[#eaf0ff]"
+            aria-label="Mở danh mục quản trị"
+          >
+            <Menu size={19} strokeWidth={1.8} />
+          </button>
+          <div className="hidden lg:block" />
+          <div className="flex items-center gap-3">
+            <NotificationDropdown />
+            {user && <UserMenuDropdown user={user} isAdmin />}
           </div>
         </header>
-
-        {/* Content View */}
-        <main className="flex-1 p-6 max-w-[1600px] w-full mx-auto">
+        <main className="admin-content mx-auto w-full max-w-[1680px] min-w-0 flex-1 px-3 py-4 sm:px-5 sm:py-5 lg:px-7 lg:py-7">
           {children}
         </main>
       </div>
@@ -105,13 +80,56 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#F8F9FA] flex items-center justify-center text-xs text-[#6B7280]">
-          Đang tải giao diện quản trị...
+        <div className="min-h-screen bg-[#f7f8fd] flex items-center justify-center text-xs text-slate-500">
+          Đang tải giao diện quản trị…
         </div>
       }
     >
       <AuthSessionGuard>
-        <AdminLayoutInner>{children}</AdminLayoutInner>
+        <ConfigProvider
+          locale={viVN}
+          theme={{
+            token: {
+              colorPrimary: "#001743",
+              colorInfo: "#4C5FD5",
+              colorSuccess: "#15803D",
+              colorWarning: "#B45309",
+              colorError: "#C5162E",
+              colorText: "#0B1630",
+              colorTextHeading: "#001743",
+              colorTextSecondary: "#5B6477",
+              colorBorder: "#D5DBEB",
+              colorBorderSecondary: "#E7EBF5",
+              colorBgLayout: "#F7F8FD",
+              colorBgContainer: "#FFFFFF",
+              borderRadius: 8,
+              controlHeight: 40,
+              fontFamily: "var(--font-inter), Inter, sans-serif",
+              fontSize: 13,
+              motionDurationFast: "0.12s",
+              motionDurationMid: "0.18s",
+            },
+            components: {
+              Table: {
+                headerBg: "#F3F5FB",
+                headerColor: "#52617B",
+                borderColor: "#E7EBF5",
+                rowHoverBg: "#F4F6FC",
+                cellPaddingBlockSM: 11,
+                cellPaddingInlineSM: 14,
+              },
+              Button: { fontWeight: 600, primaryShadow: "none" },
+              Drawer: { paddingLG: 20 },
+              Form: { itemMarginBottom: 16, labelColor: "#344054" },
+              Pagination: { itemActiveBg: "#001743" },
+              Tabs: { itemColor: "#667085", itemSelectedColor: "#001743", inkBarColor: "#4C5FD5" },
+            },
+          }}
+        >
+          <AntApp>
+            <AdminLayoutInner>{children}</AdminLayoutInner>
+          </AntApp>
+        </ConfigProvider>
       </AuthSessionGuard>
     </Suspense>
   );

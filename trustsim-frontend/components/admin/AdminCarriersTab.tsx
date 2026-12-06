@@ -1,6 +1,9 @@
+/* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: design.md · designed-as-app */
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Button, Input, Tag as AntTag } from "antd";
+import type { ColumnsType } from "antd/es/table";
 import {
   Plus,
   Edit3,
@@ -21,6 +24,7 @@ import {
 import ImportExportBar from "@/components/admin/ImportExportBar";
 import { ExcelColumnDef } from "@/services/excelService";
 import { uploadImageToCloudinary } from "@/services/cloudinaryService";
+import { simValidators } from "@/utils/validators";
 import {
   getCarriers,
   createCarrier,
@@ -43,6 +47,9 @@ import {
   BtnSecondary,
 } from "@/components/ui/RightDrawer";
 import { Pagination } from "@/components/ui/Pagination";
+import { AdminSortButton, toggleSort, type SortDirection } from "@/components/admin/AdminPrimitives";
+import { AdminDataTable, AdminIconButton, AdminPageHeader } from "@/components/admin/AdminDataPrimitives";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
 // --- Brand color map ---
 const BRAND_COLORS: Record<string, string> = {
@@ -183,6 +190,8 @@ function CarrierForm({
     logoImg: initial?.logoImg ?? "",
   });
 
+  const [errors, setErrors] = useState<Partial<Record<keyof CreateCarrierPayload, string>>>({});
+
   useEffect(() => {
     setForm({
       carrierName: initial?.carrierName ?? "",
@@ -191,7 +200,6 @@ function CarrierForm({
     });
     setErrors({});
   }, [initial]);
-  const [errors, setErrors] = useState<Partial<Record<keyof CreateCarrierPayload, string>>>({});
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoError, setLogoError] = useState(false);
@@ -249,8 +257,16 @@ function CarrierForm({
 
   const validate = () => {
     const e: typeof errors = {};
-    if (!form.carrierName.trim()) e.carrierName = "Tên nhà mạng không được để trống.";
-    if (!form.carrierCode.trim()) e.carrierCode = "Mã viết tắt không được để trống.";
+    const res = simValidators.validateCarrier(form.carrierName, form.carrierCode, form.logoImg);
+    if (!res.isValid && res.error) {
+      if (res.error.includes("Tên")) {
+        e.carrierName = res.error;
+      } else if (res.error.includes("Mã")) {
+        e.carrierCode = res.error;
+      } else {
+        e.carrierName = res.error;
+      }
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -371,7 +387,7 @@ function CarrierForm({
               <div className="relative group shrink-0">
                 <div
                   onClick={() => !uploadingLogo && logoInputRef.current?.click()}
-                  className="w-20 h-20 rounded-full border-2 border-white shadow-md bg-white flex items-center justify-center overflow-hidden cursor-pointer relative transition-transform hover:scale-105"
+                  className="w-20 h-20 rounded-full border-2 border-white shadow-md bg-white flex items-center justify-center overflow-hidden cursor-pointer relative transition-[box-shadow,border-color] hover:shadow-lg hover:border-slate-300"
                   style={{
                     backgroundColor: form.logoImg ? "#FFFFFF" : `${color}14`,
                   }}
@@ -403,7 +419,7 @@ function CarrierForm({
                   {uploadingLogo && (
                     <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center text-white z-10">
                       <Loader2 size={20} className="animate-spin text-white mb-0.5" />
-                      <span className="text-[9px] font-medium">Đang tải...</span>
+                      <span className="text-[9px] font-medium">Đang tải…</span>
                     </div>
                   )}
                 </div>
@@ -413,7 +429,7 @@ function CarrierForm({
                   type="button"
                   onClick={() => !uploadingLogo && logoInputRef.current?.click()}
                   disabled={uploadingLogo}
-                  className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-[#001743] hover:bg-[#00266B] text-white border-2 border-white flex items-center justify-center shadow-md transition-transform hover:scale-110 disabled:opacity-50 cursor-pointer"
+                  className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-[#001743] hover:bg-[#00266B] text-white border-2 border-white flex items-center justify-center shadow-md transition-colors disabled:opacity-50 cursor-pointer"
                   title="Tải ảnh mới từ máy tính"
                 >
                   <Camera size={13} strokeWidth={2.2} />
@@ -584,6 +600,8 @@ export function AdminCarriersTab() {
   const [search, setSearch] = useState("");
   const [pageIndex, setPageIndex] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [sortKey, setSortKey] = useState<"name" | "code" | "prefixes">("name");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const [updatedId, setUpdatedId] = useState<string | null>(null);
 
@@ -793,24 +811,35 @@ export function AdminCarriersTab() {
     return matchName || matchPrefix;
   });
 
-  const paged = filtered.slice((pageIndex - 1) * pageSize, pageIndex * pageSize);
+  const sorted = [...filtered].sort((a, b) => {
+    const left = sortKey === "name" ? a.carrierName : sortKey === "code" ? a.carrierCode : (prefixesByCarrier[a.id] || []).length;
+    const right = sortKey === "name" ? b.carrierName : sortKey === "code" ? b.carrierCode : (prefixesByCarrier[b.id] || []).length;
+    const result = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), "vi");
+    return sortDirection === "asc" ? result : -result;
+  });
+  const paged = sorted.slice((pageIndex - 1) * pageSize, pageIndex * pageSize);
+  const changeSort = (key: "name" | "code" | "prefixes") => {
+    const next = toggleSort(sortKey, sortDirection, key);
+    setSortKey(next.key);
+    setSortDirection(next.direction);
+    setPageIndex(1);
+  };
+
+  const tableColumns: ColumnsType<SimCarrierDto> = [
+    { title: <AdminSortButton label="Nhà mạng" active={sortKey === "name"} direction={sortDirection} onClick={() => changeSort("name")} />, key: "carrier", width: 230, render: (_, carrier) => <div className="flex items-center gap-3"><CarrierAvatar name={carrier.carrierName} logo={carrier.logoImg || undefined} /><div><strong className="block text-xs text-[var(--admin-ink)]">{carrier.carrierName}</strong><span className="font-mono text-[11px] text-slate-500">{carrier.carrierCode}</span></div></div> },
+    { title: <AdminSortButton label="Mã viết tắt" active={sortKey === "code"} direction={sortDirection} onClick={() => changeSort("code")} />, dataIndex: "carrierCode", key: "carrierCode", width: 130, render: (value) => <AntTag>{value}</AntTag> },
+    { title: <AdminSortButton label={`Dải đầu số (${prefixes.length})`} active={sortKey === "prefixes"} direction={sortDirection} onClick={() => changeSort("prefixes")} />, key: "prefixes", render: (_, carrier) => { const values = prefixesByCarrier[carrier.id] || []; return <div className="flex flex-wrap gap-1">{values.length ? values.slice(0, 6).map((prefix) => <AntTag key={prefix.id}>{prefix.prefixValue}</AntTag>) : <Button type="link" size="small" onClick={(event) => { event.stopPropagation(); openEdit(carrier); }}>Thêm đầu số</Button>}{values.length > 6 ? <AntTag>+{values.length - 6}</AntTag> : null}</div>; } },
+    { title: "Trạng thái", key: "status", width: 130, align: "center", render: () => <AdminStatusBadge status="Hoạt động" /> },
+    { title: "Thao tác", key: "actions", width: 104, fixed: "right", align: "right", render: (_, carrier) => <div className="flex justify-end gap-1" onClick={(event) => event.stopPropagation()}><AdminIconButton label="Chỉnh sửa nhà mạng" icon={Edit3} onClick={() => openEdit(carrier)} /><AdminIconButton label="Xóa nhà mạng" icon={Trash2} danger onClick={() => setDeleteTarget(carrier)} /></div> },
+  ];
 
   return (
-    <div className="space-y-4">
-      {/* ── 1. Header Card (Matching Kho SIM) ── */}
-      <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-base font-bold text-[#001743]">Quản Lý Nhà Mạng &amp; Dải Đầu Số</h1>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 font-mono">
-              {carriers.length} nhà mạng • {prefixes.length} đầu số
-            </span>
-          </div>
-          <p className="text-xs text-[#6B7280] mt-0.5">
-            Danh mục nhà mạng viễn thông tại Việt Nam, quản lý dải đầu số (098, 090, 088...) đồng bộ cơ sở dữ liệu.
-          </p>
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
+    <div className="admin-tab admin-tab-carriers space-y-4">
+      <AdminPageHeader
+        title="Quản Lý Nhà Mạng & Dải Đầu Số"
+        description="Danh mục nhà mạng viễn thông tại Việt Nam và dải đầu số đồng bộ với cơ sở dữ liệu."
+        badge={`${carriers.length} nhà mạng • ${prefixes.length} đầu số`}
+        actions={<>
           <ImportExportBar
             data={carriers}
             columns={carrierExportColumns}
@@ -825,35 +854,21 @@ export function AdminCarriersTab() {
             <Plus size={15} strokeWidth={1.75} />
             <span>Thêm nhà mạng</span>
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* ── 2. Filter Toolbar Card ── */}
       <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
-          <div className="relative w-72">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="text"
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+          <div className="w-full sm:w-72">
+            <Input allowClear prefix={<Search size={15} className="text-slate-400" />}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPageIndex(1);
               }}
               placeholder="Tìm theo tên nhà mạng, mã hoặc đầu số..."
-              className="w-full pl-9 pr-8 py-1.5 text-xs bg-white border border-[#D1D5DB] rounded-[6px] focus:border-[#001743] focus:outline-none"
             />
-            {search && (
-              <button
-                onClick={() => {
-                  setSearch("");
-                  setPageIndex(1);
-                }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-              >
-                <X size={12} />
-              </button>
-            )}
           </div>
           <button
             onClick={load}
@@ -870,15 +885,25 @@ export function AdminCarriersTab() {
       </div>
 
       {/* ── 3. Table Card ── */}
-      <div className="bg-white border border-[#E2E8F0] rounded-[8px] overflow-hidden shadow-xs">
+      <AdminDataTable<SimCarrierDto>
+        rowKey="id"
+        loading={loading}
+        columns={tableColumns}
+        dataSource={sorted}
+        onRow={(carrier) => ({ onClick: () => openEdit(carrier) })}
+        rowClassName={(carrier) => carrier.id === updatedId ? "bg-emerald-50" : ""}
+        locale={{ emptyText: error ? <div className="py-8"><AlertTriangle size={24} className="mx-auto mb-2 text-amber-500" /><p>{error}</p><Button className="mt-3" onClick={load}>Thử lại</Button></div> : search ? "Không tìm thấy nhà mạng phù hợp" : "Chưa có nhà mạng nào" }}
+        pagination={{ current: pageIndex, pageSize, total: filtered.length, onChange: (page, size) => { setPageIndex(page); setPageSize(size); } }}
+      />
+      <div className="hidden bg-white border border-[#E2E8F0] rounded-[8px] overflow-hidden shadow-xs" aria-hidden="true">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-slate-500 font-semibold uppercase text-[10px] tracking-wider h-10">
-                <th className="py-3 px-4">Nhà mạng</th>
-                <th className="py-3 px-4">Mã viết tắt</th>
+                <th className="py-3 px-4"><AdminSortButton label="Nhà mạng" active={sortKey === "name"} direction={sortDirection} onClick={() => changeSort("name")} /></th>
+                <th className="py-3 px-4"><AdminSortButton label="Mã viết tắt" active={sortKey === "code"} direction={sortDirection} onClick={() => changeSort("code")} /></th>
                 <th className="py-3 px-4">Logo</th>
-                <th className="py-3 px-4">Dải đầu số liên kết ({prefixes.length})</th>
+                <th className="py-3 px-4"><AdminSortButton label={`Dải đầu số liên kết (${prefixes.length})`} active={sortKey === "prefixes"} direction={sortDirection} onClick={() => changeSort("prefixes")} /></th>
                 <th className="py-3 px-4 text-center">Trạng thái</th>
                 <th className="py-3 px-4 text-right">Thao tác</th>
               </tr>

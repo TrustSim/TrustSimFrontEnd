@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { authService } from "@/services/authService";
 import { ToastContainer, ToastMessage } from "@/components/ui/Toast";
+import AuthShowcase from "@/components/auth/AuthShowcase";
 
 /* ─── Clean Line SVG Icons ────────────────────────────────── */
 const Icons = {
@@ -122,13 +123,14 @@ function LoginFormContent() {
   };
 
   return (
-    <div style={{ minHeight: "calc(100vh - 64px)", paddingTop: 84, paddingBottom: 64, background: "#F8F9FA", display: "flex", alignItems: "center" }}>
+    <div className="auth-page" style={{ minHeight: "calc(100vh - 64px)", paddingTop: 84, paddingBottom: 64, background: "#F8F9FA", display: "flex", alignItems: "center" }}>
       {/* Toast Notification Container */}
       <ToastContainer toasts={toasts} onClose={removeToast} />
 
       <div className="container" style={{ maxWidth: 1040, margin: "0 auto", padding: "0 16px" }}>
         {/* Main Card Container */}
         <div
+          className="auth-layout"
           style={{
             display: "grid",
             gridTemplateColumns: "1fr 1.15fr",
@@ -139,6 +141,7 @@ function LoginFormContent() {
             overflow: "hidden",
           }}
         >
+          <AuthShowcase />
           {/* ─── LEFT BRAND PANEL (Fintech Highlights) ─── */}
           <div
             className="auth-brand-panel"

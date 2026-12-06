@@ -1,5 +1,8 @@
+/* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: design.md · designed-as-app */
 "use client";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { Input, Select, Tag as AntTag } from "antd";
+import type { ColumnsType } from "antd/es/table";
 import {
   Gavel,
   Search,
@@ -9,7 +12,6 @@ import {
   XCircle,
   AlertTriangle,
   RefreshCw,
-  X,
   CheckCircle2,
   Clock,
   Radio,
@@ -22,6 +24,7 @@ import {
   Calendar,
   DollarSign,
   User,
+  Download,
 } from "lucide-react";
 import {
   RightDrawer,
@@ -33,6 +36,7 @@ import {
   BtnSecondary,
 } from "@/components/ui/RightDrawer";
 import { Pagination } from "@/components/ui/Pagination";
+import { AdminSortButton, toggleSort, type SortDirection } from "@/components/admin/AdminPrimitives";
 import { PhysicalSimCard } from "@/components/ui/PhysicalSimCard";
 import {
   auctionService,
@@ -43,6 +47,10 @@ import {
   CreateAuctionPayload,
 } from "@/services/auctionService";
 import { getSims, SimNumberDto } from "@/services/simService";
+import { AuctionSortBy, SortOrder } from "@/types/common";
+import { AdminDataTable, AdminIconButton, AdminPageHeader } from "@/components/admin/AdminDataPrimitives";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
+import { exportTableToExcel } from "@/services/excelService";
 
 // Helper định dạng tiền tệ VNĐ
 const formatVND = (value: number) =>
@@ -188,6 +196,7 @@ export function AdminAuctionsTab() {
   const [auctions, setAuctions] = useState<AuctionListItemDto[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [updatedId, setUpdatedId] = useState<string | null>(null);
@@ -198,6 +207,8 @@ export function AdminAuctionsTab() {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [sortKey, setSortKey] = useState<"code" | "start" | "current">("code");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
 
   // --- Drawer & Modal State ---
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -228,7 +239,9 @@ export function AdminAuctionsTab() {
         pageSize,
         auctionType: typeParam,
         status: statusParam,
-        search: search.trim() || undefined,
+        keyword: search.trim() || undefined,
+        sortBy: sortKey === "start" ? AuctionSortBy.StartingPrice : sortKey === "current" ? AuctionSortBy.CurrentPrice : AuctionSortBy.CreatedDate,
+        sortOrder: sortDirection === "asc" ? SortOrder.Asc : SortOrder.Desc,
       });
 
       if (res.items && res.items.length > 0) {
@@ -263,7 +276,7 @@ export function AdminAuctionsTab() {
     } finally {
       setLoading(false);
     }
-  }, [pageIndex, pageSize, search, typeFilter, statusFilter]);
+  }, [pageIndex, pageSize, search, typeFilter, statusFilter, sortKey, sortDirection]);
 
   useEffect(() => {
     loadAuctions();
@@ -352,51 +365,60 @@ export function AdminAuctionsTab() {
     return { active, schedule, draft, end, cancelled };
   }, [auctions]);
 
+  const displayAuctions = auctions;
+  const changeSort = (key: "code" | "start" | "current") => {
+    const next = toggleSort(sortKey, sortDirection, key);
+    setSortKey(next.key); setSortDirection(next.direction);
+  };
+
+  const tableColumns: ColumnsType<AuctionListItemDto> = [
+    { title: <AdminSortButton label="Mã phiên / Số SIM" active={sortKey === "code"} direction={sortDirection} onClick={() => changeSort("code")} />, key: "auction", width: 245, render: (_, auction) => <div><strong className="block font-mono text-sm text-[var(--admin-ink)]">{formatPhone(auction.phoneNumber)}</strong><span className="text-[11px] text-slate-500">{auction.auctionCode} · {auction.carrierName || "—"}</span></div> },
+    { title: "Hình thức", key: "type", width: 120, align: "center", render: (_, auction) => { const english = auction.auctionType === AuctionTypeEnum.ENGLISH; return <AntTag color={english ? "blue" : "purple"} icon={english ? <TrendingUp size={12} aria-hidden="true" /> : <TrendingDown size={12} aria-hidden="true" />}>{english ? "Anh" : "Hà Lan"}</AntTag>; } },
+    { title: <AdminSortButton label="Giá khởi điểm" align="right" active={sortKey === "start"} direction={sortDirection} onClick={() => changeSort("start")} />, dataIndex: "startingPrice", key: "startingPrice", width: 150, align: "right", render: (value) => <span className="whitespace-nowrap">{formatVND(value)}</span> },
+    { title: <AdminSortButton label="Giá hiện tại" align="right" active={sortKey === "current"} direction={sortDirection} onClick={() => changeSort("current")} />, key: "currentPrice", width: 160, align: "right", render: (_, auction) => <div><strong className="block whitespace-nowrap text-[var(--admin-ink)]">{formatVND(auction.currentPrice)}</strong>{auction.reservePrice > 0 ? <span className="text-[11px] text-slate-500">Trần {formatVND(auction.reservePrice)}</span> : null}</div> },
+    { title: "Lịch thi đấu", key: "schedule", width: 210, render: (_, auction) => <div><span className="block">{formatDateTime(auction.startAt)}</span><span className="text-[11px] text-slate-500">đến {formatDateTime(auction.endAt)}</span></div> },
+    { title: "Trạng thái", dataIndex: "auctionStatus", key: "status", width: 130, align: "center", render: (value) => renderStatusBadge(value) },
+    { title: "Thao tác", key: "actions", width: 136, fixed: "right", align: "right", render: (_, auction) => { const canCancel = [AuctionStatusEnum.SCHEDULE, AuctionStatusEnum.ACTIVE, AuctionStatusEnum.DRAFT].includes(auction.auctionStatus); return <div className="flex justify-end gap-1" onClick={(event) => event.stopPropagation()}><AdminIconButton label="Xem chi tiết" icon={Eye} onClick={() => handleOpenDetail(auction)} />{auction.auctionStatus === AuctionStatusEnum.SCHEDULE ? <AdminIconButton label="Kích hoạt sớm" icon={Zap} onClick={() => void handleActivate(auction)} /> : null}{canCancel ? <AdminIconButton label="Hủy phiên" icon={XCircle} danger onClick={() => setCancelTarget(auction)} /> : null}</div>; } },
+  ];
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await exportTableToExcel("/Auctions/export", {
+        keyword: search.trim() || undefined,
+        type: typeFilter === "all" ? undefined : Number(typeFilter),
+        status: statusFilter === "all" ? undefined : Number(statusFilter),
+        sortBy: sortKey === "start" ? AuctionSortBy.StartingPrice : sortKey === "current" ? AuctionSortBy.CurrentPrice : AuctionSortBy.CreatedDate,
+        sortOrder: sortDirection === "asc" ? SortOrder.Asc : SortOrder.Desc,
+      }, "TrustSim_Auctions");
+      setToast("Đã xuất toàn bộ phiên đấu giá phù hợp với bộ lọc.");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Không thể xuất file Excel.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   // Trạng thái badge helper
   const renderStatusBadge = (status: number | AuctionStatusEnum) => {
     switch (status) {
       case AuctionStatusEnum.ACTIVE:
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[4px] text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
-            </span>
-            <span>Đang live</span>
-          </span>
-        );
+        return <AdminStatusBadge status="ACTIVE" label="Đang live" />;
       case AuctionStatusEnum.SCHEDULE:
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[4px] text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-            <Clock size={10} />
-            <span>Chờ mở</span>
-          </span>
-        );
+        return <AdminStatusBadge status="SCHEDULE" label="Chờ mở" />;
       case AuctionStatusEnum.DRAFT:
-        return (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-[4px] text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
-            Bản nháp
-          </span>
-        );
+        return <AdminStatusBadge status="DRAFT" label="Bản nháp" />;
       case AuctionStatusEnum.END:
-        return (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-[4px] text-[10px] font-bold bg-[#001743] text-white">
-            Đã kết thúc
-          </span>
-        );
+        return <AdminStatusBadge status="END" label="Đã kết thúc" tone="success" />;
       case AuctionStatusEnum.CANCELLED:
-        return (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-[4px] text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-            Đã hủy
-          </span>
-        );
+        return <AdminStatusBadge status="CANCELLED" label="Đã hủy" />;
       default:
-        return <span className="text-slate-400">—</span>;
+        return <span className="text-slate-400 whitespace-nowrap shrink-0">—</span>;
     }
   };
 
   return (
-    <div className="space-y-4">
+    <div className="admin-tab admin-tab-auctions space-y-4">
       {/* Toast Notification */}
       {toast && (
         <div className="fixed bottom-6 right-6 z-50 bg-[#001743] text-white px-4 py-3 rounded-[8px] shadow-lg border border-slate-700 text-xs font-semibold flex items-center gap-2 animate-fade-up">
@@ -405,114 +427,97 @@ export function AdminAuctionsTab() {
         </div>
       )}
 
-      {/* ── 1. Header Card (Matching Kho SIM & CRUD Workspace) ── */}
-      <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-base font-bold text-[#001743]">Quản Lý Phiên Đấu Giá SIM</h1>
-          <p className="text-xs text-[#6B7280] mt-0.5">
-            Giám sát vận hành các phiên đấu giá, điều phối lịch mở thưởng và kích hoạt sớm.
-          </p>
-        </div>
-        <button
-          onClick={() => loadAuctions()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-[#D1D5DB] hover:border-[#001743] hover:text-[#001743] text-slate-700 text-xs font-semibold rounded-[6px] transition-colors shadow-xs shrink-0 disabled:opacity-50"
-        >
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-          <span>Làm mới</span>
-        </button>
-      </div>
+      <AdminPageHeader
+        title="Quản Lý Phiên Đấu Giá SIM"
+        description="Giám sát vận hành các phiên đấu giá, điều phối lịch mở thưởng và kích hoạt sớm."
+        badge={`${totalCount} phiên`}
+        actions={<>
+          <button type="button" onClick={handleExport} disabled={exporting} className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-[#d0d5dd] bg-white px-3.5 text-xs font-semibold text-slate-700 hover:border-[#001743] hover:text-[#001743] disabled:opacity-50"><Download size={14} />{exporting ? "Đang xuất…" : "Xuất Excel"}</button>
+          <button
+            onClick={() => loadAuctions()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#d0d5dd] bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-[#001743] hover:text-[#001743] disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+            <span>Làm mới</span>
+          </button>
+        </>}
+      />
 
-      {/* ── 2. Contextual KPI Strip (Tối giản theo CRUD_WORKSPACE.md) ── */}
-      <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-3 shadow-xs">
-        <div className="flex flex-wrap items-center gap-6 text-xs divide-x divide-slate-100">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span className="text-slate-500 font-medium">Đang live:</span>
+      {/* ── 2. Contextual KPI Strip (Tối giản theo Workbench) ── */}
+      <div className="bg-white border border-[#e4e7ec] rounded-xl p-3 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50/70 border border-emerald-200/50 rounded-lg">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+            <span className="text-slate-600 font-medium">Đang live:</span>
             <span className="font-extrabold text-[#001743] text-sm tabular-nums">{kpi.active}</span>
           </div>
-          <div className="flex items-center gap-2 pl-6">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-            <span className="text-slate-500 font-medium">Chờ mở:</span>
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-amber-50/70 border border-amber-200/50 rounded-lg">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
+            <span className="text-slate-600 font-medium">Chờ mở:</span>
             <span className="font-bold text-[#001743] text-sm tabular-nums">{kpi.schedule}</span>
           </div>
-          <div className="flex items-center gap-2 pl-6">
-            <span className="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
-            <span className="text-slate-500 font-medium">Bản nháp:</span>
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 border border-slate-200/60 rounded-lg">
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-400 shrink-0"></span>
+            <span className="text-slate-600 font-medium">Bản nháp:</span>
             <span className="font-bold text-slate-700 text-sm tabular-nums">{kpi.draft}</span>
           </div>
-          <div className="flex items-center gap-2 pl-6">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#001743]"></span>
-            <span className="text-slate-500 font-medium">Đã kết thúc:</span>
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#001743] shrink-0"></span>
+            <span className="text-slate-600 font-medium">Đã kết thúc:</span>
             <span className="font-bold text-[#001743] text-sm tabular-nums">{kpi.end}</span>
           </div>
-          <div className="flex items-center gap-2 pl-6">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
-            <span className="text-slate-500 font-medium">Đã hủy:</span>
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-rose-50/70 border border-rose-200/50 rounded-lg">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0"></span>
+            <span className="text-slate-600 font-medium">Đã hủy:</span>
             <span className="font-bold text-rose-700 text-sm tabular-nums">{kpi.cancelled}</span>
           </div>
         </div>
       </div>
 
-      {/* ── 3. Filter Toolbar Card (Matching Kho SIM) ── */}
-      <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
+      {/* ── 3. Filter Toolbar Card ── */}
+      <div className="bg-white border border-[#e4e7ec] rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
           {/* Ô tìm kiếm */}
-          <div className="relative w-64">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="text"
+          <div className="w-full sm:w-64">
+            <Input allowClear prefix={<Search size={15} className="text-slate-400" />}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPageIndex(1); // Reset trang theo chuẩn
               }}
-              placeholder="Tìm theo mã phiên, số SIM..."
-              className="w-full pl-9 pr-8 py-1.5 text-xs bg-white border border-[#D1D5DB] rounded-[6px] focus:border-[#001743] focus:outline-none"
+              placeholder="Tìm theo mã phiên, số SIM…"
             />
-            {search && (
-              <button
-                onClick={() => {
-                  setSearch("");
-                  setPageIndex(1);
-                }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-              >
-                <X size={12} />
-              </button>
-            )}
           </div>
 
           {/* Lọc hình thức đấu giá */}
-          <select
+          <Select
             value={typeFilter}
-            onChange={(e) => {
-              setTypeFilter(e.target.value);
+            onChange={(value) => {
+              setTypeFilter(value);
               setPageIndex(1);
             }}
-            className="text-xs py-1.5 px-3 bg-white border border-[#D1D5DB] rounded-[6px] focus:border-[#001743] focus:outline-none cursor-pointer"
-          >
-            <option value="all">Tất cả hình thức</option>
-            <option value={String(AuctionTypeEnum.ENGLISH)}>Đấu giá kiểu Anh</option>
-            <option value={String(AuctionTypeEnum.DUTCH)}>Đấu giá kiểu Hà Lan</option>
-          </select>
+            className="min-w-44"
+            options={[{ value: "all", label: "Tất cả hình thức" }, { value: String(AuctionTypeEnum.ENGLISH), label: "Đấu giá kiểu Anh" }, { value: String(AuctionTypeEnum.DUTCH), label: "Đấu giá kiểu Hà Lan" }]}
+          />
 
           {/* Lọc trạng thái */}
-          <select
+          <Select
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            onChange={(value) => {
+              setStatusFilter(value);
               setPageIndex(1);
             }}
-            className="text-xs py-1.5 px-3 bg-white border border-[#D1D5DB] rounded-[6px] focus:border-[#001743] focus:outline-none cursor-pointer"
-          >
-            <option value="all">Tất cả trạng thái</option>
-            <option value={String(AuctionStatusEnum.ACTIVE)}>Đang diễn ra (ACTIVE)</option>
-            <option value={String(AuctionStatusEnum.SCHEDULE)}>Chờ mở thưởng (SCHEDULE)</option>
-            <option value={String(AuctionStatusEnum.DRAFT)}>Bản nháp (DRAFT)</option>
-            <option value={String(AuctionStatusEnum.END)}>Đã kết thúc (END)</option>
-            <option value={String(AuctionStatusEnum.CANCELLED)}>Đã hủy (CANCELLED)</option>
-          </select>
+            className="min-w-48"
+            options={[
+              { value: "all", label: "Tất cả trạng thái" },
+              { value: String(AuctionStatusEnum.ACTIVE), label: "Đang diễn ra" },
+              { value: String(AuctionStatusEnum.SCHEDULE), label: "Chờ mở" },
+              { value: String(AuctionStatusEnum.DRAFT), label: "Bản nháp" },
+              { value: String(AuctionStatusEnum.END), label: "Đã kết thúc" },
+              { value: String(AuctionStatusEnum.CANCELLED), label: "Đã hủy" },
+            ]}
+          />
 
           {/* Nút tải lại */}
           <button
@@ -531,15 +536,25 @@ export function AdminAuctionsTab() {
       </div>
 
       {/* ── 4. Main Table Card (Matching Kho SIM) ── */}
-      <div className="bg-white border border-[#E2E8F0] rounded-[8px] overflow-hidden shadow-xs">
+      <AdminDataTable<AuctionListItemDto>
+        rowKey="auctionId"
+        loading={loading}
+        columns={tableColumns}
+        dataSource={displayAuctions}
+        onRow={(auction) => ({ onClick: () => handleOpenDetail(auction) })}
+        rowClassName={(auction) => auction.auctionId === updatedId ? "bg-emerald-50" : ""}
+        locale={{ emptyText: search ? "Không tìm thấy phiên đấu giá phù hợp" : "Chưa có phiên đấu giá nào" }}
+        pagination={{ current: pageIndex, pageSize, total: totalCount, onChange: (page, size) => { setPageIndex(page); setPageSize(size); } }}
+      />
+      <div className="hidden bg-white border border-[#E2E8F0] rounded-[8px] overflow-hidden shadow-xs" aria-hidden="true">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-slate-500 font-semibold uppercase text-[10px] tracking-wider h-10">
-                <th className="py-3 px-4">Mã phiên / Số SIM</th>
+                <th className="py-3 px-4"><AdminSortButton label="Mã phiên / Số SIM" active={sortKey === "code"} direction={sortDirection} onClick={() => changeSort("code")} /></th>
                 <th className="py-3 px-4 text-center">Hình thức đấu giá</th>
-                <th className="py-3 px-4 text-right">Giá khởi điểm</th>
-                <th className="py-3 px-4 text-right">Giá hiện tại</th>
+                <th className="py-3 px-4 text-right"><AdminSortButton label="Giá khởi điểm" align="right" active={sortKey === "start"} direction={sortDirection} onClick={() => changeSort("start")} /></th>
+                <th className="py-3 px-4 text-right"><AdminSortButton label="Giá hiện tại" align="right" active={sortKey === "current"} direction={sortDirection} onClick={() => changeSort("current")} /></th>
                 <th className="py-3 px-4">Lịch thi đấu</th>
                 <th className="py-3 px-4 text-center">Trạng thái</th>
                 <th className="py-3 px-4 text-right">Thao tác</th>
@@ -576,7 +591,7 @@ export function AdminAuctionsTab() {
                   </td>
                 </tr>
               ) : (
-                auctions.map((auction) => {
+                displayAuctions.map((auction) => {
                   const isUpdated = updatedId === auction.auctionId;
                   const isEnglish = auction.auctionType === AuctionTypeEnum.ENGLISH;
                   const isSchedule = auction.auctionStatus === AuctionStatusEnum.SCHEDULE;

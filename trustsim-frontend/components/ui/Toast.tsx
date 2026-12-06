@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export type ToastType = "success" | "error" | "warning" | "info";
 
@@ -81,11 +82,16 @@ const TOAST_STYLES: Record<ToastType, { bg: string; border: string; bar: string;
 };
 
 export const ToastContainer: React.FC<ToastProps> = ({ toasts, onClose }) => {
-  return (
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  if (!mounted) return null;
+
+  return createPortal(
     <div
       style={{
         position: "fixed",
-        top: 24,
+        top: "max(88px, calc(env(safe-area-inset-top, 0px) + 78px))",
         right: 24,
         zIndex: 99999,
         display: "flex",
@@ -98,26 +104,32 @@ export const ToastContainer: React.FC<ToastProps> = ({ toasts, onClose }) => {
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onClose={() => onClose(toast.id)} />
       ))}
-    </div>
+    </div>,
+    document.body
   );
 };
 
 const ToastItem: React.FC<{ toast: ToastMessage; onClose: () => void }> = ({ toast, onClose }) => {
   const [exiting, setExiting] = useState(false);
+  const onCloseRef = useRef(onClose);
   const style = TOAST_STYLES[toast.type] || TOAST_STYLES.info;
   const duration = toast.duration || 4000;
 
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
       setExiting(true);
-      setTimeout(onClose, 250);
+      setTimeout(() => onCloseRef.current(), 250);
     }, duration);
     return () => clearTimeout(timer);
-  }, [duration, onClose]);
+  }, [duration]);
 
   const handleManualClose = () => {
     setExiting(true);
-    setTimeout(onClose, 250);
+    setTimeout(() => onCloseRef.current(), 250);
   };
 
   const IconComponent = Icons[toast.type] || Icons.info;

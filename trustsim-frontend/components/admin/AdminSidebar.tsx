@@ -1,3 +1,4 @@
+/* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: design.md · designed-as-app */
 "use client";
 import React from "react";
 import Link from "next/link";
@@ -11,7 +12,6 @@ import {
   CreditCard,
   Users,
   UserCheck,
-  ShieldCheck,
   AlertOctagon,
   Bot,
   Settings,
@@ -19,6 +19,11 @@ import {
   ChevronRight,
   Home,
   FileText,
+  BookOpen,
+  ScrollText,
+  WalletCards,
+  MessageCircle,
+  X,
 } from "lucide-react";
 
 export interface NavItem {
@@ -55,6 +60,8 @@ export const ADMIN_NAV_SECTIONS: NavSection[] = [
     title: "Tài chính & Tài khoản",
     items: [
       { id: "transactions", label: "Giao dịch Ký quỹ", tab: "transactions", icon: CreditCard },
+      { id: "finance", label: "Dòng tiền & Doanh thu", tab: "finance", icon: WalletCards },
+      { id: "ledger", label: "Sổ cái kế toán", tab: "ledger", icon: BookOpen },
       { id: "customers", label: "Khách hàng", tab: "customers", icon: Users },
       { id: "staff", label: "Nhân sự & Nội bộ", tab: "staff", icon: UserCheck },
     ],
@@ -62,9 +69,12 @@ export const ADMIN_NAV_SECTIONS: NavSection[] = [
   {
     title: "Vận hành & An toàn",
     items: [
+      { id: "support-chat", label: "Hộp thư hỗ trợ", tab: "support-chat", icon: MessageCircle },
       { id: "documents", label: "Tài liệu & Chính sách", tab: "documents", icon: FileText },
-      { id: "disputes", label: "Khiếu nại", tab: "disputes", icon: AlertOctagon, badge: 2, badgeType: "danger" },
-      { id: "anomalies", label: "Giám sát AI Fraud", tab: "anomalies", icon: Bot, badge: 2, badgeType: "danger" },
+      { id: "audit-logs", label: "Nhật ký kiểm toán", tab: "audit-logs", icon: ScrollText },
+      { id: "disputes", label: "Khiếu nại", tab: "disputes", icon: AlertOctagon },
+      { id: "transfer-review", label: "Kiểm duyệt chuyển nhượng", tab: "transfer-review", icon: FileText },
+      { id: "anomalies", label: "Giám sát AI Fraud", tab: "anomalies", icon: Bot },
       { id: "settings", label: "Cấu hình hệ thống", tab: "settings", icon: Settings },
     ],
   },
@@ -74,38 +84,72 @@ interface AdminSidebarProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
   currentTab: string;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
 export default function AdminSidebar({
   collapsed,
   onToggleCollapse,
   currentTab,
+  mobileOpen = false,
+  onCloseMobile,
 }: AdminSidebarProps) {
+  // Khi mở dạng drawer trên mobile/tablet, luôn hiển thị đầy đủ tên menu
+  const isExpanded = mobileOpen || !collapsed;
+
   return (
     <aside
-      className={`fixed top-0 bottom-0 left-0 z-40 bg-white border-r border-slate-200/70 flex flex-col transition-all duration-300 ease-in-out select-none ${collapsed ? "w-[68px]" : "w-[245px]"
-        }`}
+      className={`admin-sidebar fixed top-0 bottom-0 left-0 z-50 flex flex-col transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] select-none ${
+        /* Mobile/Tablet drawer: trượt vào khi mobileOpen, trượt ra ngoài khi đóng */
+        mobileOpen ? "translate-x-0 w-[248px] shadow-lg" : "-translate-x-full"
+      } ${
+        /* Desktop: luôn hiện diện cố định, điều khiển theo collapsed */
+        collapsed ? "lg:translate-x-0 lg:w-[68px]" : "lg:translate-x-0 lg:w-[248px]"
+      }`}
     >
       {/* Brand Header */}
-      <div className="h-14 border-b border-slate-100 flex items-center justify-center px-4">
-        <Link href="/admin" className="flex items-center justify-center">
+      <div className="h-[60px] border-b border-[#e1e6f2] flex items-center justify-between px-4">
+        <Link
+          href="/admin"
+          onClick={() => onCloseMobile?.()}
+          className="flex items-center gap-2.5 min-w-0"
+        >
           <Image
             src="/logo/S-Logo.png"
             alt="TrustSim"
-            width={24}
-            height={24}
-            className="object-contain"
+            width={26}
+            height={26}
+            className="object-contain shrink-0"
+            style={{ width: "auto", height: "26px" }}
             priority
           />
+          {isExpanded && (
+            <span className="text-[#001743] font-semibold tracking-tight text-[14px] truncate">
+              TrustSim <span className="text-[#66718b] font-normal text-xs">Quản trị</span>
+            </span>
+          )}
         </Link>
+
+        {/* Nút đóng drawer trên mobile */}
+        {onCloseMobile && (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            className="lg:hidden p-1.5 rounded-md text-slate-500 hover:text-[#001743] hover:bg-[#eaf0ff] transition-colors cursor-pointer"
+            aria-label="Đóng thanh điều hướng"
+          >
+            <X size={18} />
+          </button>
+        )}
       </div>
 
       {/* Navigation Sections */}
-      <nav className="flex-1 overflow-y-auto px-2.5 py-4 space-y-5">
+      <nav className="admin-nav flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {ADMIN_NAV_SECTIONS.map((section) => (
           <div key={section.title}>
-            {!collapsed && (
-              <div className="px-3 pb-1 text-[11px] font-semibold text-slate-400 tracking-normal">
+            {isExpanded && (
+              <div className="px-3 pb-1.5 text-[10px] font-semibold text-[#77839e] uppercase tracking-[0.08em]">
                 {section.title}
               </div>
             )}
@@ -118,42 +162,48 @@ export default function AdminSidebar({
                   <Link
                     key={item.id}
                     href={`/admin?tab=${item.tab}`}
-                    title={collapsed ? item.label : undefined}
-                    className={`group flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-150 relative ${isActive
-                      ? "bg-[#001743]/[0.06] text-[#001743] font-semibold border-l-[3px] border-[#001743] pl-[calc(0.5rem-3px)]"
-                      : "text-slate-500 hover:text-[#001743] hover:bg-slate-50 border-l-[3px] border-transparent"
-                      }`}
+                    onClick={() => onCloseMobile?.()}
+                    title={!isExpanded ? item.label : undefined}
+                    className={`group flex items-center gap-3 px-3 py-2 rounded-md text-[13px] font-medium transition-colors duration-150 relative ${
+                      isActive
+                        ? "bg-[#e9efff] text-[#001743] font-semibold border-l-2 border-[#4c5fd5] pl-[10px]"
+                        : "text-[#52617b] hover:text-[#001743] hover:bg-[#f1f4fc] border-l-2 border-transparent"
+                    }`}
                   >
                     {/* Icon with relative positioning for dot indicator */}
-                    <div className="relative flex items-center justify-center">
+                    <div className="relative flex items-center justify-center shrink-0">
                       <Icon
-                        size={17}
-                        className={`shrink-0 transition-all duration-150 ${isActive ? "text-[#001743]" : "text-slate-400 group-hover:text-[#001743]"
-                          }`}
+                        size={16}
+                        strokeWidth={1.75}
+                        className={`shrink-0 transition-colors duration-150 ${
+                          isActive ? "text-[#4c5fd5]" : "text-[#8290aa] group-hover:text-[#001743]"
+                        }`}
                       />
                       {/* Dot indicator: only shown in collapsed mode when badge exists */}
-                      {collapsed && item.badge !== undefined && (
+                      {!isExpanded && item.badge !== undefined && (
                         <span
-                          className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ring-2 ring-white ${item.badgeType === "danger"
-                            ? "bg-rose-500"
-                            : item.badgeType === "warning"
+                          className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ring-2 ring-[#07132b] ${
+                            item.badgeType === "danger"
+                              ? "bg-rose-500"
+                              : item.badgeType === "warning"
                               ? "bg-amber-400"
                               : "bg-blue-500"
-                            }`}
+                          }`}
                         />
                       )}
                     </div>
-                    {!collapsed && (
+                    {isExpanded && (
                       <span className="flex-1 truncate tracking-normal">{item.label}</span>
                     )}
-                    {!collapsed && item.badge !== undefined && (
+                    {isExpanded && item.badge !== undefined && (
                       <span
-                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none ${item.badgeType === "danger"
-                          ? "bg-rose-100 text-rose-700"
-                          : item.badgeType === "warning"
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-blue-100 text-blue-700"
-                          }`}
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none shrink-0 ${
+                          item.badgeType === "danger"
+                            ? "bg-[#E4011E] text-white"
+                            : item.badgeType === "warning"
+                            ? "bg-amber-100 text-amber-900"
+                              : "bg-[#e9efff] text-[#001743]"
+                        }`}
                       >
                         {item.badge}
                       </span>
@@ -167,44 +217,46 @@ export default function AdminSidebar({
       </nav>
 
       {/* Sidebar Footer */}
-      <div className="p-2.5 border-t border-slate-100 bg-white">
-        {/* Collapsed: just action icons */}
-        {collapsed ? (
+      <div className="p-3 border-t border-[#e1e6f2]">
+        {!isExpanded ? (
           <div className="flex flex-col items-center gap-1">
             <Link
               href="/"
+              onClick={() => onCloseMobile?.()}
               title="Về trang người dùng"
               aria-label="Về trang người dùng"
-              className="flex items-center justify-center p-2 rounded-[6px] text-slate-400 hover:text-[#001743] hover:bg-slate-100 transition-colors"
+              className="flex items-center justify-center p-2 rounded-md text-slate-500 hover:text-[#001743] hover:bg-[#eaf0ff] transition-colors"
             >
-              <Home size={17} strokeWidth={1.5} />
+              <Home size={16} strokeWidth={1.5} />
             </Link>
             <button
               onClick={onToggleCollapse}
               title="Mở rộng thanh điều hướng"
               aria-label="Mở rộng thanh điều hướng"
-              className="flex items-center justify-center p-2 rounded-[6px] text-slate-400 hover:text-[#001743] hover:bg-slate-100 transition-colors"
+              className="hidden lg:flex items-center justify-center p-2 rounded-md text-slate-500 hover:text-[#001743] hover:bg-[#eaf0ff] transition-colors cursor-pointer"
             >
-              <ChevronRight size={17} strokeWidth={1.5} />
+              <ChevronRight size={16} strokeWidth={1.5} />
             </button>
           </div>
         ) : (
-          <div className="flex items-center justify-between gap-1">
+          <div className="flex items-center justify-between gap-1 px-1">
             <Link
               href="/"
+              onClick={() => onCloseMobile?.()}
               title="Về trang người dùng"
               aria-label="Về trang người dùng"
-              className="flex items-center justify-center p-2 rounded-[6px] text-slate-400 hover:text-[#001743] hover:bg-slate-100 transition-colors"
+              className="flex items-center gap-1.5 text-xs text-[#52617b] hover:text-[#001743] py-1 px-2 rounded hover:bg-[#eaf0ff] transition-colors"
             >
-              <Home size={17} strokeWidth={1.5} />
+              <Home size={14} strokeWidth={1.5} />
+              <span>Sàn đấu giá</span>
             </Link>
             <button
               onClick={onToggleCollapse}
               title="Thu gọn thanh điều hướng"
               aria-label="Thu gọn thanh điều hướng"
-              className="flex items-center justify-center p-2 rounded-[6px] text-slate-400 hover:text-[#001743] hover:bg-slate-100 transition-colors"
+              className="hidden lg:flex items-center justify-center p-1.5 rounded-md text-slate-500 hover:text-[#001743] hover:bg-[#eaf0ff] transition-colors cursor-pointer"
             >
-              <ChevronLeft size={17} strokeWidth={1.5} />
+              <ChevronLeft size={16} strokeWidth={1.5} />
             </button>
           </div>
         )}

@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
+import { ekycService } from "@/services/ekycService";
 import { authService } from "@/services/authService";
 import { AuthResponseDto, UserProfileDto } from "@/types/auth";
 import { ToastMessage } from "@/components/ui/Toast";
 import { ProfileIcons as Icons } from "./ProfileIcons";
+import { identityValidators } from "@/utils/validators";
 
 interface SettingsTabProps {
   user: AuthResponseDto | null;
@@ -13,6 +15,7 @@ interface SettingsTabProps {
 }
 
 export default function SettingsTab({ user, profile, addToast }: SettingsTabProps) {
+  const identityLocked = ekycService.isVerified(profile?.verificationStatus);
   const [fullName, setFullName] = useState(profile?.fullName || user?.fullName || "");
   const [phoneNumber, setPhoneNumber] = useState(profile?.phoneNumber || user?.phoneNumber || "");
   const [identityNumber, setIdentityNumber] = useState(profile?.identityNumber || "");
@@ -26,6 +29,21 @@ export default function SettingsTab({ user, profile, addToast }: SettingsTabProp
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const valRes = identityValidators.validateProfileUpdate({
+      fullName,
+      phoneNumber,
+      identityNumber,
+    });
+    if (!valRes.isValid) {
+      addToast({
+        type: "error",
+        title: "Thông tin hồ sơ chưa hợp lệ",
+        message: valRes.error || "Vui lòng kiểm tra lại thông tin hồ sơ.",
+      });
+      return;
+    }
+
     setLoadingProfile(true);
     try {
       await authService.updateProfile({
@@ -52,6 +70,35 @@ export default function SettingsTab({ user, profile, addToast }: SettingsTabProp
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!currentPassword) {
+      addToast({
+        type: "error",
+        title: "Thiếu mật khẩu hiện tại",
+        message: "Vui lòng nhập mật khẩu hiện tại.",
+      });
+      return;
+    }
+
+    const valPwd = identityValidators.validatePassword(newPassword);
+    if (!valPwd.isValid) {
+      addToast({
+        type: "error",
+        title: "Mật khẩu mới chưa hợp lệ",
+        message: valPwd.error || "Mật khẩu phải từ 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.",
+      });
+      return;
+    }
+
+    if (newPassword === currentPassword) {
+      addToast({
+        type: "error",
+        title: "Mật khẩu không đổi",
+        message: "Mật khẩu mới không được trùng với mật khẩu hiện tại.",
+      });
+      return;
+    }
+
     if (newPassword !== confirmNewPassword) {
       addToast({
         type: "error",
@@ -87,145 +134,180 @@ export default function SettingsTab({ user, profile, addToast }: SettingsTabProp
   };
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, maxWidth: 960 }}>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       {/* Cột 1: Thông tin cá nhân */}
-      <div style={{ background: "#FFFFFF", border: "1px solid #E5E7EB", borderRadius: 8, padding: 24 }}>
-        <h3 style={{ fontSize: 16, fontWeight: 800, color: "#001743", margin: "0 0 16px", display: "flex", alignItems: "center", gap: 8 }}>
-          <Icons.User /> Thông tin cá nhân
-        </h3>
-        <form onSubmit={handleUpdateProfile} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div>
-            <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#001743", marginBottom: 4 }}>
-              Họ và tên
-            </label>
-            <input
-              type="text"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              className="profile-input"
-              required
-            />
+      <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-4 flex flex-col justify-between">
+        <div>
+          <div className="flex items-center gap-2.5 mb-3.5 pb-2.5 border-b border-slate-200/70">
+            <div className="w-8 h-8 rounded-xl bg-[#001743] flex items-center justify-center text-white shrink-0">
+              <Icons.User size={15} />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-[#001743] m-0">
+                Thông tin cá nhân
+              </h3>
+              <p className="text-[11px] text-slate-500 m-0">
+                Cập nhật thông tin định danh & địa chỉ liên lạc
+              </p>
+            </div>
           </div>
-          <div>
-            <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#001743", marginBottom: 4 }}>
-              Số điện thoại
-            </label>
-            <input
-              type="tel"
-              value={phoneNumber}
-              onChange={(e) => setPhoneNumber(e.target.value)}
-              className="profile-input"
-              required
-            />
-          </div>
-          <div>
-            <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#001743", marginBottom: 4 }}>
-              Số CCCD / CMND
-            </label>
-            <input
-              type="text"
-              value={identityNumber}
-              onChange={(e) => setIdentityNumber(e.target.value)}
-              className="profile-input"
-              required
-            />
-          </div>
-          <div>
-            <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#001743", marginBottom: 4 }}>
-              Địa chỉ liên hệ
-            </label>
-            <input
-              type="text"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="profile-input"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={loadingProfile}
-            className="btn-red"
-            style={{ marginTop: 8, padding: "10px 18px", fontSize: 13, borderRadius: 6 }}
-          >
-            {loadingProfile ? "Đang lưu..." : "Lưu thay đổi"}
-          </button>
-        </form>
+
+          <form onSubmit={handleUpdateProfile} className="space-y-2.5">
+            {identityLocked && <p className="rounded-lg bg-blue-50 p-3 text-xs text-blue-900">Thông tin định danh đã xác minh được bảo vệ. Liên hệ hỗ trợ nếu cần điều chỉnh giấy tờ.</p>}
+            <div>
+              <label className="block text-[11px] font-bold text-[#001743] mb-1">
+                Họ và tên
+              </label>
+              <input
+                type="text"
+                value={fullName}
+                readOnly={identityLocked}
+                onChange={(e) => setFullName(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10 outline-none transition-all font-medium"
+                placeholder="Nhập họ và tên đầy đủ"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#001743] mb-1">
+                Số điện thoại liên hệ
+              </label>
+              <input
+                type="tel"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10 outline-none transition-all font-mono tabular-nums font-medium"
+                placeholder="0912 345 678"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#001743] mb-1">
+                Số CCCD / CMND
+              </label>
+              <input
+                type="text"
+                value={identityNumber}
+                readOnly={identityLocked}
+                onChange={(e) => setIdentityNumber(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10 outline-none transition-all font-mono tabular-nums font-medium"
+                placeholder="12 chữ số CCCD"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#001743] mb-1">
+                Địa chỉ cư trú
+              </label>
+              <input
+                type="text"
+                value={address}
+                readOnly={identityLocked}
+                onChange={(e) => setAddress(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10 outline-none transition-all font-medium"
+                placeholder="Địa chỉ liên hệ và nhận hợp đồng"
+              />
+            </div>
+
+            <div className="pt-1.5">
+              <button
+                type="submit"
+                disabled={loadingProfile}
+                className="rounded-full bg-[#001743] hover:bg-[#0A2558] text-white px-5 py-2 text-xs font-bold shadow-xs transition-all active:scale-95 disabled:opacity-60 cursor-pointer inline-flex items-center gap-1.5"
+              >
+                {loadingProfile ? (
+                  <>
+                    <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    Đang lưu...
+                  </>
+                ) : (
+                  "Lưu thay đổi hồ sơ"
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
 
       {/* Cột 2: Đổi mật khẩu */}
-      <div style={{ background: "#FFFFFF", border: "1px solid #E5E7EB", borderRadius: 8, padding: 24 }}>
-        <h3 style={{ fontSize: 16, fontWeight: 800, color: "#001743", margin: "0 0 16px", display: "flex", alignItems: "center", gap: 8 }}>
-          <Icons.Lock /> Đổi mật khẩu tài khoản
-        </h3>
-        <form onSubmit={handleChangePassword} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div>
-            <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#001743", marginBottom: 4 }}>
-              Mật khẩu hiện tại
-            </label>
-            <input
-              type="password"
-              placeholder="Nhập mật khẩu cũ"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              className="profile-input"
-              required
-            />
+      <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-4 flex flex-col justify-between">
+        <div>
+          <div className="flex items-center gap-2.5 mb-3.5 pb-2.5 border-b border-slate-200/70">
+            <div className="w-8 h-8 rounded-xl bg-[#001743] flex items-center justify-center text-white shrink-0">
+              <Icons.Lock size={15} />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-[#001743] m-0">
+                Đổi mật khẩu tài khoản
+              </h3>
+              <p className="text-[11px] text-slate-500 m-0">
+                Bảo vệ tài khoản bằng mật khẩu mạnh
+              </p>
+            </div>
           </div>
-          <div>
-            <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#001743", marginBottom: 4 }}>
-              Mật khẩu mới
-            </label>
-            <input
-              type="password"
-              placeholder="Tối thiểu 6 ký tự"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="profile-input"
-              required
-              minLength={6}
-            />
-          </div>
-          <div>
-            <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#001743", marginBottom: 4 }}>
-              Xác nhận mật khẩu mới
-            </label>
-            <input
-              type="password"
-              placeholder="Nhập lại mật khẩu mới"
-              value={confirmNewPassword}
-              onChange={(e) => setConfirmNewPassword(e.target.value)}
-              className="profile-input"
-              required
-              minLength={6}
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={loadingPassword}
-            className="btn-outline"
-            style={{ marginTop: 8, padding: "10px 18px", fontSize: 13, borderRadius: 6 }}
-          >
-            {loadingPassword ? "Đang xử lý..." : "Cập nhật mật khẩu"}
-          </button>
-        </form>
-      </div>
 
-      <style>{`
-        .profile-input {
-          width: 100%;
-          padding: 8px 12px;
-          font-size: 13px;
-          border-radius: 6px;
-          border: 1px solid #D1D5DB;
-          outline: none;
-          color: #001743;
-          background: #FFFFFF;
-          transition: border-color 0.2s;
-        }
-        .profile-input:focus {
-          border-color: #001743;
-        }
-      `}</style>
+          <form onSubmit={handleChangePassword} className="space-y-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-[#001743] mb-1">
+                Mật khẩu hiện tại
+              </label>
+              <input
+                type="password"
+                placeholder="Nhập mật khẩu hiện tại"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10 outline-none transition-all font-medium"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#001743] mb-1">
+                Mật khẩu mới
+              </label>
+              <input
+                type="password"
+                placeholder="Tối thiểu 8 ký tự (hoa, thường, số, ký tự đặc biệt)"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10 outline-none transition-all font-medium"
+                required
+                minLength={6}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#001743] mb-1">
+                Xác nhận mật khẩu mới
+              </label>
+              <input
+                type="password"
+                placeholder="Nhập lại mật khẩu mới"
+                value={confirmNewPassword}
+                onChange={(e) => setConfirmNewPassword(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10 outline-none transition-all font-medium"
+                required
+                minLength={6}
+              />
+            </div>
+
+            <div className="pt-6">
+              <button
+                type="submit"
+                disabled={loadingPassword}
+                className="rounded-full bg-white hover:bg-slate-100 text-[#001743] border border-slate-200 px-5 py-2 text-xs font-bold shadow-2xs transition-all active:scale-95 disabled:opacity-60 cursor-pointer inline-flex items-center gap-1.5"
+              >
+                {loadingPassword ? (
+                  <>
+                    <span className="w-3 h-3 border-2 border-[#001743]/30 border-t-[#001743] rounded-full animate-spin" />
+                    Đang xử lý...
+                  </>
+                ) : (
+                  "Cập nhật mật khẩu mới"
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,9 @@
+/* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: design.md · designed-as-app */
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { Input, Select, Tag as AntTag } from "antd";
+import type { ColumnsType } from "antd/es/table";
 import {
   Smartphone,
   Search,
@@ -21,9 +24,11 @@ import {
   Check,
   X,
   Sparkles,
+  ArrowUpDown,
+  Filter,
 } from "lucide-react";
 import ImportExportBar from "@/components/admin/ImportExportBar";
-import { ExcelColumnDef } from "@/services/excelService";
+import { ExcelColumnDef, exportTableToExcel } from "@/services/excelService";
 import {
   getAdminSims,
   createAdminSim,
@@ -40,6 +45,8 @@ import {
 } from "@/services/simService";
 import { getCarriers, type SimCarrierDto, type PhonePrefixDto } from "@/services/carrierService";
 import { getCategories, type SimCategoryDto } from "@/services/categoryService";
+import { AdminDataTable, AdminIconButton, AdminPageHeader } from "@/components/admin/AdminDataPrimitives";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 import {
   RightDrawer,
   DrawerBody,
@@ -50,6 +57,7 @@ import {
   BtnSecondary,
 } from "@/components/ui/RightDrawer";
 import { Pagination } from "@/components/ui/Pagination";
+import { AdminSortButton, toggleSort, type SortDirection } from "@/components/admin/AdminPrimitives";
 import { PhysicalSimCard } from "@/components/ui/PhysicalSimCard";
 
 // --- Excel Export Columns ---
@@ -72,6 +80,7 @@ export function AdminSimsTab() {
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   // Master Data
   const [carriers, setCarriers] = useState<SimCarrierDto[]>([]);
@@ -83,8 +92,14 @@ export function AdminSimsTab() {
   const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState("");
   const [selectedCarrier, setSelectedCarrier] = useState<string>("");
-  const [selectedCategory, setSelectedCategory] = useState<string>("");
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedStatus, setSelectedStatus] = useState<string>("");
+
+  // Category Multi-Select Dropdown State
+
+  // Sorting
+  const [sortKey, setSortKey] = useState<"phone" | "status" | "category" | "categoryCount" | "carrier" | "created">("phone");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
 
   // UI Selection
   const [selectedSimIds, setSelectedSimIds] = useState<string[]>([]);
@@ -145,7 +160,7 @@ export function AdminSimsTab() {
         pageSize,
         status: (selectedStatus as SimStatus) || undefined,
         carrierId: selectedCarrier || undefined,
-        categoryId: selectedCategory || undefined,
+        categoryId: selectedCategories.length === 1 ? selectedCategories[0] : undefined,
         search: search.trim() || undefined,
       });
       setSims(res.items);
@@ -157,7 +172,7 @@ export function AdminSimsTab() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [pageIndex, pageSize, selectedStatus, selectedCarrier, selectedCategory, search]);
+  }, [pageIndex, pageSize, selectedStatus, selectedCarrier, selectedCategories, search]);
 
   useEffect(() => {
     fetchSims();
@@ -172,6 +187,86 @@ export function AdminSimsTab() {
 
   // Total pages
   const totalPages = Math.ceil(totalCount / pageSize) || 1;
+
+  // Filter SIMs locally if multi-categories selected
+  const filteredSims = useMemo(() => {
+    if (selectedCategories.length <= 1) return sims;
+
+    const selectedCatNames = categories
+      .filter((c) => selectedCategories.includes(c.id))
+      .map((c) => c.categoryName.toLowerCase());
+
+    return sims.filter((s) => {
+      if (!s.categoryNames || s.categoryNames.length === 0) return false;
+      return s.categoryNames.some((catName) =>
+        selectedCatNames.some((sn) => catName.toLowerCase().includes(sn) || sn.includes(catName.toLowerCase()))
+      );
+    });
+  }, [sims, selectedCategories, categories]);
+
+  // Sort SIMs
+  const displaySims = useMemo(() => {
+    return [...filteredSims].sort((a, b) => {
+      let result = 0;
+      if (sortKey === "phone") {
+        result = String(a.phoneNumber).localeCompare(String(b.phoneNumber), "vi");
+      } else if (sortKey === "status") {
+        result = String(a.simStatus).localeCompare(String(b.simStatus), "vi");
+      } else if (sortKey === "category") {
+        // Sort by primary category (A-Z)
+        const catA = (a.categoryNames && a.categoryNames[0]) || "";
+        const catB = (b.categoryNames && b.categoryNames[0]) || "";
+        result = catA.localeCompare(catB, "vi");
+        if (result === 0) {
+          result = (b.categoryNames?.length || 0) - (a.categoryNames?.length || 0);
+        }
+      } else if (sortKey === "categoryCount") {
+        // Sort by number of attached categories
+        result = (a.categoryNames?.length || 0) - (b.categoryNames?.length || 0);
+      } else if (sortKey === "carrier") {
+        result = String(a.carrierName).localeCompare(String(b.carrierName), "vi");
+      } else if (sortKey === "created") {
+        const timeA = new Date(a.createdDate || 0).getTime();
+        const timeB = new Date(b.createdDate || 0).getTime();
+        result = timeA - timeB;
+      }
+      return sortDirection === "asc" ? result : -result;
+    });
+  }, [filteredSims, sortKey, sortDirection]);
+
+  const changeSort = (key: "phone" | "status" | "category" | "categoryCount" | "carrier" | "created") => {
+    const next = toggleSort(sortKey, sortDirection, key);
+    setSortKey(next.key as any);
+    setSortDirection(next.direction);
+  };
+
+  const tableColumns: ColumnsType<AdminSimItemDto> = [
+    { title: <AdminSortButton label="Số SIM / Đầu số" active={sortKey === "phone"} direction={sortDirection} onClick={() => changeSort("phone")} />, key: "phone", width: 190, render: (_, sim) => <div><strong className="block whitespace-nowrap font-mono text-sm text-[var(--admin-ink)]">{formatPhoneNumber(sim.phoneNumber)}</strong><span className="font-mono text-[11px] text-slate-500">Đầu số {sim.prefixValue || "—"}</span></div> },
+    { title: "Nhà mạng", dataIndex: "carrierName", key: "carrier", width: 130, render: (value) => <AntTag>{value}</AntTag> },
+    { title: <AdminSortButton label="Thể loại" active={sortKey === "category" || sortKey === "categoryCount"} direction={sortDirection} onClick={() => changeSort("category")} />, key: "categories", width: 220, render: (_, sim) => <div className="flex flex-wrap gap-1">{sim.categoryNames?.length ? sim.categoryNames.slice(0, 3).map((name) => <AntTag key={name}>{name}</AntTag>) : "—"}</div> },
+    { title: "Định dạng nhịp", dataIndex: "formatRhythmName", key: "rhythm", width: 170, ellipsis: true, render: (value) => value || "—" },
+    { title: "Chủ sở hữu", key: "owner", width: 190, render: (_, sim) => sim.ownerFullName ? <div><span className="block font-medium text-slate-800">{sim.ownerFullName}</span><span className="font-mono text-[11px] text-slate-500">{sim.ownerPhoneNumber || "—"}</span></div> : <AntTag>Kho sàn TrustSim</AntTag> },
+    { title: <AdminSortButton label="Trạng thái" align="center" active={sortKey === "status"} direction={sortDirection} onClick={() => changeSort("status")} />, dataIndex: "simStatus", key: "status", width: 145, align: "center", render: (value: SimStatus) => <AdminStatusBadge status={value} label={getSimStatusLabel(value)} tone={value === "IN_AUCTION" ? "info" : undefined} /> },
+    { title: "Ngày tạo", dataIndex: "createdDate", key: "created", width: 112, render: (value) => value ? new Date(value).toLocaleDateString("vi-VN") : "—" },
+    { title: "Thao tác", key: "actions", width: 136, fixed: "right", align: "right", render: (_, sim) => <div className="flex justify-end gap-1" onClick={(event) => event.stopPropagation()}><AdminIconButton label="Xem chi tiết" icon={Eye} onClick={() => handleOpenDrawer(sim, "view")} /><AdminIconButton label="Chỉnh sửa SIM" icon={Edit3} onClick={() => handleOpenDrawer(sim, "edit")} /><AdminIconButton label="Xóa SIM" icon={Trash2} danger onClick={() => { setSimToDelete(sim); setDeleteModalOpen(true); }} /></div> },
+  ];
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await exportTableToExcel("/Sims/export", {
+        keyword: search.trim() || undefined,
+        carrierId: selectedCarrier || undefined,
+        categoryId: selectedCategories.length === 1 ? selectedCategories[0] : undefined,
+        status: selectedStatus || undefined,
+      }, "TrustSim_KhoSIM");
+      showToast("Đã xuất toàn bộ SIM phù hợp với bộ lọc.");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Không thể xuất file Excel.", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // KPIs
   const kpiAvailable = useMemo(() => sims.filter((s) => s.simStatus === "AVAILABLE").length, [sims]);
@@ -315,7 +410,7 @@ export function AdminSimsTab() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="admin-tab admin-tab-sims space-y-6">
       {/* Toast Alert */}
       {toastMessage && (
         <div
@@ -330,29 +425,20 @@ export function AdminSimsTab() {
         </div>
       )}
 
-      {/* ── 1. Header Card (Matching Carriers & Categories) ── */}
-      <div className="bg-white border border-[#E2E8F0] rounded-[8px] p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-base font-bold text-[#001743]">Quản Lý Kho SIM Số Đẹp</h1>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 font-mono">
-              {totalCount} số SIM
-            </span>
-          </div>
-          <p className="text-xs text-[#6B7280] mt-0.5">
-            Quản lý tập trung toàn bộ SIM số đẹp, thông tin nhà mạng, đầu số, phân loại và trạng thái giao dịch.
-          </p>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex items-center gap-3 shrink-0 flex-wrap">
+      <AdminPageHeader
+        title="Quản Lý Kho SIM Số Đẹp"
+        description="Quản lý tập trung toàn bộ SIM số đẹp, thông tin nhà mạng, đầu số, phân loại và trạng thái giao dịch."
+        badge={`${totalCount} số SIM`}
+        actions={<>
           <ImportExportBar
             data={sims}
             columns={SIM_EXPORT_COLUMNS}
             filename={`TrustSim_KhoSIM_${new Date().toISOString().slice(0, 10)}`}
             entityName="SIM"
+            onExport={handleExport}
+            exportLoading={exporting}
             onImport={async (rows) => {
-              showToast(`Đang xử lý ${rows.length} bản ghi nhập từ tệp...`);
+              showToast(`Đang xử lý ${rows.length} bản ghi nhập từ tệp…`);
               fetchSims();
             }}
           />
@@ -374,8 +460,8 @@ export function AdminSimsTab() {
             <Plus size={15} strokeWidth={1.75} />
             <span>Thêm SIM mới</span>
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* 2. KPI Metric Strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -426,81 +512,72 @@ export function AdminSimsTab() {
 
       {/* 3. Filter Toolbar */}
       <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[300px]">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
           {/* Search Box */}
-          <div className="relative flex-1 min-w-[220px] max-w-sm">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Tìm theo số SIM (ví dụ 0988, 8888)..."
+          <div className="flex-1 min-w-[220px] max-w-sm">
+            <Input allowClear prefix={<Search size={15} className="text-slate-400" />}
+              placeholder="Tìm theo số SIM (ví dụ 0988, 8888)…"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPageIndex(1);
               }}
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-[#001743] focus:outline-none transition-colors"
             />
           </div>
 
           {/* Carrier Select */}
-          <select
+          <Select
             value={selectedCarrier}
-            onChange={(e) => {
-              setSelectedCarrier(e.target.value);
+            onChange={(value) => {
+              setSelectedCarrier(value);
               setPageIndex(1);
             }}
-            className="text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-[#001743] focus:outline-none text-slate-700"
-          >
-            <option value="">Tất cả nhà mạng</option>
-            {carriers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.carrierName} ({c.carrierCode})
-              </option>
-            ))}
-          </select>
+            className="min-w-44"
+            options={[{ value: "", label: "Tất cả nhà mạng" }, ...carriers.map((c) => ({ value: c.id, label: `${c.carrierName} (${c.carrierCode})` }))]}
+          />
 
-          {/* Category Select */}
-          <select
-            value={selectedCategory}
-            onChange={(e) => {
-              setSelectedCategory(e.target.value);
+          {/* Searchable category filter */}
+          <Select
+            mode="multiple"
+            allowClear
+            maxTagCount="responsive"
+            placeholder="Tất cả thể loại"
+            value={selectedCategories}
+            onChange={(values: string[]) => {
+              setSelectedCategories(values);
               setPageIndex(1);
             }}
-            className="text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-[#001743] focus:outline-none text-slate-700"
-          >
-            <option value="">Tất cả thể loại</option>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.id}>
-                {cat.categoryName}
-              </option>
-            ))}
-          </select>
+            options={categories.map((category) => ({ value: category.id, label: category.categoryName }))}
+            optionFilterProp="label"
+            className="min-w-48 max-w-72"
+          />
 
           {/* Status Select */}
-          <select
+          <Select
             value={selectedStatus}
-            onChange={(e) => {
-              setSelectedStatus(e.target.value);
+            onChange={(value) => {
+              setSelectedStatus(value);
               setPageIndex(1);
             }}
-            className="text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-[#001743] focus:outline-none text-slate-700"
-          >
-            <option value="">Tất cả trạng thái</option>
-            <option value="AVAILABLE">Sẵn sàng (Đang bán)</option>
-            <option value="LISTED">Đã niêm yết</option>
-            <option value="IN_AUCTION">Đang đấu giá</option>
-            <option value="TRANFERING">Đang chuyển nhượng</option>
-            <option value="TRANFERED">Đã chuyển nhượng</option>
-            <option value="SUSPENED">Tạm khóa</option>
-          </select>
+            className="min-w-48"
+            options={[
+              { value: "", label: "Tất cả trạng thái" },
+              { value: "AVAILABLE", label: "Sẵn sàng (Đang bán)" },
+              { value: "LISTED", label: "Đã niêm yết" },
+              { value: "IN_AUCTION", label: "Đang đấu giá" },
+              { value: "TRANFERING", label: "Đang chuyển nhượng" },
+              { value: "TRANFERED", label: "Đã chuyển nhượng" },
+              { value: "SUSPENED", label: "Tạm khóa" },
+            ]}
+          />
 
           {/* Clear Filter Button */}
-          {(search || selectedCarrier || selectedCategory || selectedStatus) && (
+          {(search || selectedCarrier || selectedCategories.length > 0 || selectedStatus) && (
             <button
               onClick={() => {
                 setSearch("");
                 setSelectedCarrier("");
-                setSelectedCategory("");
+                setSelectedCategories([]);
                 setSelectedStatus("");
                 setPageIndex(1);
               }}
@@ -512,17 +589,27 @@ export function AdminSimsTab() {
         </div>
 
         <div className="text-xs text-slate-500">
-          Hiển thị <strong className="text-[#001743]">{sims.length}</strong> / <strong>{totalCount}</strong> số SIM
+          Hiển thị <strong className="text-[#001743]">{displaySims.length}</strong> / <strong>{totalCount}</strong> số SIM
         </div>
       </div>
 
       {/* 4. Data Table */}
-      <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+      <AdminDataTable<AdminSimItemDto>
+        rowKey="id"
+        loading={loading}
+        columns={tableColumns}
+        dataSource={displaySims}
+        rowSelection={{ selectedRowKeys: selectedSimIds, onChange: (keys) => setSelectedSimIds(keys.map(String)) }}
+        onRow={(sim) => ({ onClick: () => handleOpenDrawer(sim, "view") })}
+        locale={{ emptyText: "Không tìm thấy số SIM phù hợp" }}
+        pagination={{ current: pageIndex, pageSize, total: totalCount, onChange: (page, size) => { setPageIndex(page); setPageSize(size); } }}
+      />
+      <div className="hidden bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-2xs" aria-hidden="true">
+        <div className="overflow-x-auto scrollbar-thin scrollbar-thumb-slate-200 scrollbar-track-transparent">
+          <table className="w-full min-w-[900px] text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-500 font-semibold uppercase text-[10px] tracking-wider h-10">
-                <th className="py-3 px-4 w-10 text-center">
+                <th className="py-3 px-4 w-10 text-center shrink-0">
                   <input
                     type="checkbox"
                     checked={sims.length > 0 && selectedSimIds.length === sims.length}
@@ -530,14 +617,25 @@ export function AdminSimsTab() {
                     className="rounded border-slate-300 text-[#001743] focus:ring-0 cursor-pointer"
                   />
                 </th>
-                <th className="py-3 px-4">Số SIM / Đầu số</th>
-                <th className="py-3 px-4">Nhà mạng</th>
-                <th className="py-3 px-4">Thể loại</th>
-                <th className="py-3 px-4">Định dạng nhịp</th>
-                <th className="py-3 px-4">Chủ sở hữu hiện tại</th>
-                <th className="py-3 px-4 text-center">Trạng thái</th>
-                <th className="py-3 px-4">Ngày tạo</th>
-                <th className="py-3 px-4 text-right">Thao tác</th>
+                <th className="py-3 px-4 whitespace-nowrap w-[160px]">
+                  <AdminSortButton label="Số SIM / Đầu số" active={sortKey === "phone"} direction={sortDirection} onClick={() => changeSort("phone")} />
+                </th>
+                <th className="py-3 px-4 whitespace-nowrap w-[130px]">Nhà mạng</th>
+                <th className="py-3 px-4 whitespace-nowrap w-[150px]">
+                  <AdminSortButton
+                    label="Thể loại"
+                    active={sortKey === "category" || sortKey === "categoryCount"}
+                    direction={sortDirection}
+                    onClick={() => changeSort("category")}
+                  />
+                </th>
+                <th className="py-3 px-4 whitespace-nowrap w-[160px]">Định dạng nhịp</th>
+                <th className="py-3 px-4 whitespace-nowrap w-[170px]">Chủ sở hữu hiện tại</th>
+                <th className="py-3 px-4 whitespace-nowrap w-[130px] text-center">
+                  <AdminSortButton label="Trạng thái" align="center" active={sortKey === "status"} direction={sortDirection} onClick={() => changeSort("status")} />
+                </th>
+                <th className="py-3 px-4 whitespace-nowrap w-[100px]">Ngày tạo</th>
+                <th className="py-3 px-4 whitespace-nowrap w-[90px] text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -545,10 +643,10 @@ export function AdminSimsTab() {
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-400">
                     <Loader2 size={24} className="animate-spin mx-auto text-[#001743] mb-2" />
-                    <span>Đang tải danh sách SIM từ cơ sở dữ liệu...</span>
+                    <span>Đang tải danh sách SIM từ cơ sở dữ liệu…</span>
                   </td>
                 </tr>
-              ) : sims.length === 0 ? (
+              ) : displaySims.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-400">
                     <Smartphone size={32} className="mx-auto text-slate-300 mb-2" />
@@ -557,7 +655,7 @@ export function AdminSimsTab() {
                   </td>
                 </tr>
               ) : (
-                sims.map((s) => {
+                displaySims.map((s) => {
                   const isSelected = selectedSimIds.includes(s.id);
                   const carrierColor = getCarrierColor(s.carrierName);
 
@@ -570,7 +668,7 @@ export function AdminSimsTab() {
                       }`}
                     >
                       {/* Checkbox */}
-                      <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-3 px-4 text-center shrink-0" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           checked={isSelected}
@@ -580,23 +678,24 @@ export function AdminSimsTab() {
                       </td>
 
                       {/* Phone number */}
-                      <td className="py-3 px-4">
-                        <div className="font-extrabold text-sm text-[#001743] font-mono tracking-wider tabular-nums">
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="font-extrabold text-sm text-[#001743] font-mono tracking-wider tabular-nums whitespace-nowrap">
                           {formatPhoneNumber(s.phoneNumber)}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                          Đầu số: <strong className="text-slate-600">{s.prefixValue || "N/A"}</strong>
+                        <div className="text-[10px] text-slate-400 font-mono mt-0.5 whitespace-nowrap flex items-center gap-1">
+                          <span>Đầu số:</span>
+                          <strong className="text-slate-600">{s.prefixValue || "N/A"}</strong>
                         </div>
                       </td>
 
                       {/* Carrier */}
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center gap-2">
                           {s.carrierLogo ? (
                             <img
                               src={s.carrierLogo}
                               alt={s.carrierName}
-                              className="w-5 h-5 object-contain rounded-sm border border-slate-100 shrink-0"
+                              className="w-5 h-5 object-contain rounded-sm border border-slate-100 shrink-0 bg-white p-0.5"
                               onError={(e) => {
                                 (e.target as HTMLImageElement).style.display = "none";
                               }}
@@ -609,22 +708,32 @@ export function AdminSimsTab() {
                               {s.carrierName.slice(0, 2)}
                             </div>
                           )}
-                          <span className="font-semibold text-slate-700">{s.carrierName}</span>
+                          <span className="font-semibold text-slate-700 whitespace-nowrap">{s.carrierName}</span>
                         </div>
                       </td>
 
                       {/* Categories */}
                       <td className="py-3 px-4">
-                        <div className="flex flex-wrap gap-1 max-w-[200px]">
+                        <div className="flex flex-wrap gap-1 max-w-[220px]">
                           {s.categoryNames && s.categoryNames.length > 0 ? (
-                            s.categoryNames.map((cat, idx) => (
-                              <span
-                                key={idx}
-                                className="px-2 py-0.5 bg-slate-100 text-[#001743] text-[10px] font-semibold rounded-md border border-slate-200"
-                              >
-                                {cat}
-                              </span>
-                            ))
+                            s.categoryNames.map((cat, idx) => {
+                              const isMatched = selectedCategories.length > 0 && categories
+                                .filter((c) => selectedCategories.includes(c.id))
+                                .some((c) => c.categoryName.toLowerCase() === cat.toLowerCase());
+
+                              return (
+                                <span
+                                  key={idx}
+                                  className={`px-2 py-0.5 text-[10px] font-semibold rounded-md border whitespace-nowrap transition-colors ${
+                                    isMatched
+                                      ? "bg-blue-100/90 text-[#001743] border-blue-300 font-bold"
+                                      : "bg-slate-100 text-[#001743] border-slate-200"
+                                  }`}
+                                >
+                                  {cat}
+                                </span>
+                              );
+                            })
                           ) : (
                             <span className="text-slate-400 text-[11px]">—</span>
                           )}
@@ -633,34 +742,36 @@ export function AdminSimsTab() {
 
                       {/* Format Rhythm */}
                       <td className="py-3 px-4 text-slate-600 font-medium">
-                        {s.formatRhythmName || <span className="text-slate-400">—</span>}
+                        <span className="line-clamp-2" title={s.formatRhythmName || ""}>
+                          {s.formatRhythmName || <span className="text-slate-400">—</span>}
+                        </span>
                       </td>
 
                       {/* Current Owner */}
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-4 whitespace-nowrap">
                         {s.ownerFullName ? (
                           <div>
-                            <div className="font-medium text-slate-800 flex items-center gap-1">
-                              <User size={12} className="text-slate-400" />
-                              <span>{s.ownerFullName}</span>
+                            <div className="font-medium text-slate-800 flex items-center gap-1.5 whitespace-nowrap">
+                              <User size={12} className="text-slate-400 shrink-0" />
+                              <span className="truncate max-w-[160px]" title={s.ownerFullName}>{s.ownerFullName}</span>
                             </div>
                             {s.ownerPhoneNumber && (
-                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                              <div className="text-[10px] text-slate-400 font-mono mt-0.5 whitespace-nowrap">
                                 {s.ownerPhoneNumber}
                               </div>
                             )}
                           </div>
                         ) : (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 whitespace-nowrap">
                             Kho sàn TrustSim
                           </span>
                         )}
                       </td>
 
                       {/* Status */}
-                      <td className="py-3 px-4 text-center">
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${
                             s.simStatus === "AVAILABLE"
                               ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                               : s.simStatus === "IN_AUCTION"
@@ -673,7 +784,7 @@ export function AdminSimsTab() {
                           }`}
                         >
                           <span
-                            className={`w-1.5 h-1.5 rounded-full ${
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                               s.simStatus === "AVAILABLE"
                                 ? "bg-emerald-500"
                                 : s.simStatus === "IN_AUCTION"
@@ -690,12 +801,12 @@ export function AdminSimsTab() {
                       </td>
 
                       {/* Created Date */}
-                      <td className="py-3 px-4 text-slate-400 font-mono text-[11px]">
+                      <td className="py-3 px-4 text-slate-400 font-mono text-[11px] whitespace-nowrap">
                         {s.createdDate ? new Date(s.createdDate).toLocaleDateString("vi-VN") : "—"}
                       </td>
 
                       {/* Actions */}
-                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"
@@ -1098,7 +1209,7 @@ export function AdminSimsTab() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#001743] hover:bg-[#00266B] text-white text-xs font-bold rounded-lg transition-all disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#001743] hover:bg-[#00266B] text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {submitting ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
                   <span>Tạo SIM mới</span>
