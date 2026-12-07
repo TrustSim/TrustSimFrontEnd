@@ -11,12 +11,14 @@ import {
 export class ApiError extends Error {
   public status: number;
   public errors?: string[];
+  public data?: unknown;
 
-  constructor(message: string, status: number = 400, errors?: string[]) {
+  constructor(message: string, status: number = 400, errors?: string[], data?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.errors = errors;
+    this.data = data;
   }
 }
 
@@ -149,7 +151,7 @@ export async function apiFetch<T = any>(
         }
       }
 
-      throw new ApiError(errorMessage, err.response.status, errors);
+      throw new ApiError(errorMessage, err.response.status, errors, respData?.data);
     }
 
     throw new ApiError(

@@ -12,8 +12,10 @@ import {
   markNotificationAsRead,
   getNotificationVisualMeta,
   getNotificationDestination,
+  extractValuationNotificationInfo,
   NotificationItemDto,
 } from "@/services/notificationService";
+import { dispatchOpenValuationResult } from "@/services/aiValuationService";
 import { notificationHubService } from "@/services/notificationHubService";
 import {
   Bell,
@@ -505,16 +507,40 @@ export default function NotificationsPage() {
                               </button>
                             )}
 
-                            {getNotificationDestination(n) && (
-                              <Link
-                                href={getNotificationDestination(n)!}
-                                onClick={() => handleMarkSingleRead(n.id)}
-                                className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-b from-[#0B2A6B] to-[#001743] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-transform hover:-translate-y-0.5"
-                              >
-                                <span>Chi tiết</span>
-                                <ArrowRight size={13} />
-                              </Link>
-                            )}
+                            {(() => {
+                              const valuationInfo = extractValuationNotificationInfo(n);
+                              if (valuationInfo?.jobId) {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void handleMarkSingleRead(n.id);
+                                      dispatchOpenValuationResult({
+                                        jobId: valuationInfo.jobId,
+                                        phoneNumber: valuationInfo.phoneNumber,
+                                        simNumberId: valuationInfo.simNumberId,
+                                      });
+                                    }}
+                                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-b from-[#0B2A6B] to-[#001743] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-transform hover:-translate-y-0.5"
+                                  >
+                                    <span>Xem kết quả</span>
+                                    <ArrowRight size={13} />
+                                  </button>
+                                );
+                              }
+                              const destination = getNotificationDestination(n);
+                              if (!destination) return null;
+                              return (
+                                <Link
+                                  href={destination}
+                                  onClick={() => handleMarkSingleRead(n.id)}
+                                  className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-b from-[#0B2A6B] to-[#001743] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-transform hover:-translate-y-0.5"
+                                >
+                                  <span>Chi tiết</span>
+                                  <ArrowRight size={13} />
+                                </Link>
+                              );
+                            })()}
                           </div>
                         </div>
                       );

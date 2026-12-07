@@ -36,7 +36,7 @@ import UpdateOwnedSimModal from "./UpdateOwnedSimModal";
 import DeleteSimConfirmModal from "./DeleteSimConfirmModal";
 import AiValuationModal from "./AiValuationModal";
 import SimNumber from "@/components/ui/SimNumber";
-import { aiValuationService, SimValuationDto } from "@/services/aiValuationService";
+import { aiValuationService, SimValuationDto, VALUATION_SIM_APPLIED_EVENT } from "@/services/aiValuationService";
 import {
   getMySims,
   registerSim,
@@ -51,6 +51,7 @@ import {
 import { getCarriers, SimCarrierDto } from "@/services/carrierService";
 import { getCategories, SimCategoryDto } from "@/services/categoryService";
 import { auctionService } from "@/services/auctionService";
+import { authService } from "@/services/authService";
 
 interface OwnedSimsTabProps {
   isEkycVerified: boolean;
@@ -437,6 +438,26 @@ export default function OwnedSimsTab({
   useEffect(() => {
     fetchSimsFromDb();
 
+    const handleAppliedFromGlobal = (e: Event) => {
+      const detail = (e as CustomEvent<{ simNumberId?: string; phoneNumber?: string; price?: number }>).detail;
+      if (!detail || typeof detail.price !== "number") return;
+      const cleanPhone = (detail.phoneNumber || "").replace(/\D/g, "");
+      setOwnedSims((prev) =>
+        prev.map((s) => {
+          const matchedId = detail.simNumberId && s.id === detail.simNumberId;
+          const matchedPhone = cleanPhone && s.simNumber.replace(/\D/g, "") === cleanPhone;
+          return matchedId || matchedPhone ? { ...s, estimatedValue: detail.price! } : s;
+        })
+      );
+    };
+    window.addEventListener(VALUATION_SIM_APPLIED_EVENT, handleAppliedFromGlobal);
+    return () => {
+      window.removeEventListener(VALUATION_SIM_APPLIED_EVENT, handleAppliedFromGlobal);
+    };
+  }, [fetchSimsFromDb]);
+
+  useEffect(() => {
+
     // Fetch live carriers
     getCarriers()
       .then((data) => {
@@ -624,11 +645,11 @@ export default function OwnedSimsTab({
         ? categoriesList.filter((c) => selectedCategoryIds.includes(c.id)).map((c) => c.categoryName)
         : [normalCategory?.categoryName || "SIM Phổ thông"];
 
-      // 3. Cập nhật nhịp và thể loại cho số SIM vừa được tạo trong Database Backend
-      if (verifyRes.simNumberId) {
+      // 3. Chỉ ADMIN/CONSULTANT mới có quyền gọi PUT /api/sims/{id} để cập nhật metadata nhịp/thể loại
+      const currentRole = (authService.getUser()?.role || "").toUpperCase();
+      if (verifyRes.simNumberId && (currentRole === "ADMIN" || currentRole === "CONSULTANT")) {
         try {
           await updateSim(verifyRes.simNumberId, {
-            price: 0,
             formatRhythmId: rhythmIdToUse,
             categoryIds: categoryIdsToUse,
           });

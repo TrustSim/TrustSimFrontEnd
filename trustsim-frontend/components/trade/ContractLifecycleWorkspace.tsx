@@ -41,9 +41,12 @@ import {
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import { ToastContainer, type ToastMessage } from "@/components/ui/Toast";
+import { ApiError } from "@/services/apiClient";
 import { authService } from "@/services/authService";
 import { uploadImageToCloudinary } from "@/services/cloudinaryService";
 import SigningSetupNotice from "@/components/signing/SigningSetupNotice";
+import { notificationHubService } from "@/services/notificationHubService";
+import { NotificationTypeEnum } from "@/services/notificationService";
 import { tradeService } from "@/services/tradeService";
 import { chatService } from "@/services/chatService";
 import { TradeDisputePanel } from "@/components/disputes/DisputeWorkspace";
@@ -207,14 +210,27 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
 
       const shouldLoadTransfer =
         nextTrade.status === "PendingTransfer" || nextTrade.status === "Completed";
+      let transferForbiddenMessage: string | null = null;
       const [nextContract, nextTransfer] = await Promise.all([
         tradeService.getContractPreview(nextTrade.id).catch(() => null),
         shouldLoadTransfer
-          ? tradeService.getSimTransferDetails(nextTrade.id).catch(() => null)
+          ? tradeService.getSimTransferDetails(nextTrade.id).catch((err) => {
+              if (err instanceof ApiError && err.status === 403) {
+                transferForbiddenMessage = err.message;
+              }
+              return null;
+            })
           : Promise.resolve(null),
       ]);
       setContract(nextContract);
       setTransfer(nextTransfer);
+      if (transferForbiddenMessage && !silent) {
+        notify({
+          type: "warning",
+          title: "Chưa mở khóa thông tin bàn giao SIM",
+          message: transferForbiddenMessage,
+        });
+      }
     } catch (error) {
       notify({
         type: "error",
@@ -253,6 +269,35 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
     return () => window.clearInterval(timer);
   }, [contract?.documentPdfUrl, contract?.isFullySigned, trade]);
 
+  // Làm mới URL PDF niêm phong ngay khi nhận SignalR CONTRACT_FULLY_SIGNED
+  useEffect(() => {
+    if (!trade?.id) return;
+    const currentTradeId = trade.id.toLowerCase();
+    const unsubscribe = notificationHubService.subscribeNotification((notif) => {
+      const isContractSealed =
+        notif.notificationType === NotificationTypeEnum.CONTRACT_FULLY_SIGNED ||
+        String(notif.notificationType ?? "").toUpperCase() === "CONTRACT_FULLY_SIGNED";
+      if (!isContractSealed) return;
+
+      let metaTradeId = "";
+      if (notif.metadataJson) {
+        try {
+          const parsed = JSON.parse(notif.metadataJson);
+          metaTradeId = String(parsed?.tradeId || parsed?.TradeId || "").toLowerCase();
+        } catch {
+          metaTradeId = "";
+        }
+      }
+      const refId = String(notif.referenceId || "").toLowerCase();
+      if (!refId || refId === currentTradeId || metaTradeId === currentTradeId) {
+        void loadData(true);
+      }
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [trade?.id, loadData]);
+
 
   const activeStage = trade ? getActiveStage(trade, transfer) : 0;
   const deadline = trade ? getDeadline(trade, activeStage) : null;
@@ -260,6 +305,8 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
   const isCancelled = Boolean(trade?.status?.startsWith("Cancelled"));
   const isBuyer = currentUser?.userId === trade?.buyerId;
   const isSeller = currentUser?.userId === trade?.sellerId;
+  const isAdmin = (currentUser?.role || "").toUpperCase() === "ADMIN";
+  const canVerifyIntegrity = isBuyer || isSeller || isAdmin;
   const hasSigned = isBuyer ? contract?.buyerSigned : isSeller ? contract?.sellerSigned : true;
 
   const statusMeta = trade
@@ -562,7 +609,7 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
               </div>
             </section>
 
-            {contract?.documentPdfUrl ? (
+            {contract?.documentPdfUrl && canVerifyIntegrity ? (
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                   <div className="flex gap-3">

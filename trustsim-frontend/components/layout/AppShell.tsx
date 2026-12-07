@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import Navbar from "./Navbar";
 import Footer from "./Footer";
 import { AiConsultantChatWidget } from "@/components/ai/AiConsultantChatWidget";
+import BackgroundValuationManager from "@/components/ai/BackgroundValuationManager";
 import { HumanSupportChatWidget } from "@/components/chat/HumanSupportChatWidget";
 import { ToastContainer, ToastMessage } from "@/components/ui/Toast";
 
@@ -59,6 +60,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <Footer />
       <HumanSupportChatWidget />
       <AiConsultantChatWidget />
+      <BackgroundValuationManager />
     </div>
   );
 };

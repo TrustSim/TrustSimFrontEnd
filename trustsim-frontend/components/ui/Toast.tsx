@@ -11,6 +11,8 @@ export interface ToastMessage {
   title?: string;
   message: string;
   duration?: number;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 interface ToastProps {
@@ -176,6 +178,32 @@ const ToastItem: React.FC<{ toast: ToastMessage; onClose: () => void }> = ({ toa
         <div style={{ fontSize: 12.5, color: "#4B5563", lineHeight: 1.45 }}>
           {toast.message}
         </div>
+        {toast.actionLabel && toast.onAction && (
+          <div style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              onClick={() => {
+                toast.onAction?.();
+                handleManualClose();
+              }}
+              style={{
+                background: "#001743",
+                color: "#FFFFFF",
+                border: "none",
+                borderRadius: 6,
+                padding: "5px 10px",
+                fontSize: 11.5,
+                fontWeight: 700,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+              }}
+            >
+              {toast.actionLabel}
+            </button>
+          </div>
+        )}
       </div>
 
       <button

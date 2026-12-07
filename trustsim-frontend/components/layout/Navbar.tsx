@@ -15,8 +15,10 @@ import {
   markNotificationAsRead,
   getNotificationVisualMeta,
   getNotificationDestination,
+  extractValuationNotificationInfo,
   type NotificationItemDto,
 } from "@/services/notificationService";
+import { dispatchOpenValuationResult } from "@/services/aiValuationService";
 import { notificationHubService } from "@/services/notificationHubService";
 import {
   Bell,
@@ -768,6 +770,14 @@ export function NotificationDropdown() {
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
       markNotificationAsRead(n.id).catch(() => {});
+    }
+    const valuationInfo = extractValuationNotificationInfo(n);
+    if (valuationInfo?.jobId) {
+      dispatchOpenValuationResult({
+        jobId: valuationInfo.jobId,
+        phoneNumber: valuationInfo.phoneNumber,
+        simNumberId: valuationInfo.simNumberId,
+      });
     }
     setOpen(false);
   };

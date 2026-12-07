@@ -399,6 +399,24 @@ export default function AuctionsPage() {
             }
           }
         });
+        auctionHubService.onListingStatusChanged((changedAuctionId, newStatus, _winnerId, finalPrice) => {
+          if (!isMounted || !changedAuctionId) return;
+          const targetId = changedAuctionId.toLowerCase();
+          const normalizedStatus = String(newStatus || "").toUpperCase();
+          setAuctions((prev) =>
+            prev.map((item) => {
+              if (item.id.toLowerCase() !== targetId) return item;
+              return {
+                ...item,
+                auctionStatus: normalizedStatus as AuctionDto["auctionStatus"],
+                currentPrice:
+                  typeof finalPrice === "number" && finalPrice > 0
+                    ? finalPrice
+                    : item.currentPrice,
+              };
+            })
+          );
+        });
       } catch (err) {
         console.warn("[SignalR] Lỗi kết nối listing feed:", err);
       }

@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import { OwnedSim } from "../../types/types";
 import { ToastMessage } from "@/components/ui/Toast";
-import { updateSim, FormatRhythmItemDto, getCarrierColor } from "@/services/simService";
+import { updateSim, updateSimPrice, FormatRhythmItemDto, getCarrierColor } from "@/services/simService";
+import { authService } from "@/services/authService";
 import { SimCategoryDto } from "@/services/categoryService";
 import { aiValuationService, SimValuationDto } from "@/services/aiValuationService";
 
@@ -186,6 +187,14 @@ export default function UpdateOwnedSimModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!Number.isFinite(estimatedValue) || estimatedValue <= 0) {
+      addToast({
+        type: "error",
+        title: "Giá niêm yết không hợp lệ",
+        message: "Giá niêm yết phải lớn hơn 0.",
+      });
+      return;
+    }
     setSubmitting(true);
     try {
       // Find matching rhythmId if available
@@ -194,12 +203,22 @@ export default function UpdateOwnedSimModal({
       // Call API if valid UUID
       const isGuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(sim.id);
       if (isGuid) {
-        await updateSim(sim.id, {
-          formatRhythmId: matchedRhythm?.id || sim.formatRhythmId,
-          phonePrefixId: sim.phonePrefixId,
-          price: estimatedValue,
-          categoryIds: aiDetectedCategoryIds.length > 0 ? aiDetectedCategoryIds : undefined,
-        });
+        // Endpoint chuyên biệt cho chủ sở hữu SIM & Admin: PATCH /api/sims/{simNumberId}/price
+        await updateSimPrice(sim.id, estimatedValue);
+
+        // Chỉ ADMIN / CONSULTANT mới được gọi PUT /api/sims/{id} để sửa metadata (nhịp/phân loại)
+        const currentRole = (authService.getUser()?.role || "").toUpperCase();
+        const isStaff = currentRole === "ADMIN" || currentRole === "CONSULTANT";
+        const hasMetadataChanges =
+          (matchedRhythm?.id && matchedRhythm.id !== sim.formatRhythmId) ||
+          aiDetectedCategoryIds.length > 0;
+        if (isStaff && hasMetadataChanges) {
+          await updateSim(sim.id, {
+            formatRhythmId: matchedRhythm?.id || sim.formatRhythmId,
+            phonePrefixId: sim.phonePrefixId,
+            categoryIds: aiDetectedCategoryIds.length > 0 ? aiDetectedCategoryIds : undefined,
+          });
+        }
       }
 
       const updated: OwnedSim = {

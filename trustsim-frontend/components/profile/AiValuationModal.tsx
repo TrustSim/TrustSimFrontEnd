@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   X,
   Sparkles,
@@ -17,10 +17,18 @@ import {
   History,
 } from "lucide-react";
 import { OwnedSim } from "@/types/types";
-import { aiValuationService, SimValuationDto } from "@/services/aiValuationService";
-import { updateSim } from "@/services/simService";
+import {
+  aiValuationService,
+  clearActiveBackgroundValuationJob,
+  dispatchBackgroundValuationStart,
+  getActiveBackgroundValuationJob,
+  saveActiveBackgroundValuationJob,
+  SimValuationDto,
+} from "@/services/aiValuationService";
+import { updateSimPrice } from "@/services/simService";
 import { ToastMessage } from "@/components/ui/Toast";
 import { SimValuationSortBy } from "@/types/api-filters";
+import ValuationProgressSteps from "@/components/ai/ValuationProgressSteps";
 
 interface AiValuationModalProps {
   sim: OwnedSim;
@@ -91,6 +99,13 @@ export default function AiValuationModal({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [appliedFilter, setAppliedFilter] = useState<"" | "true" | "false">("");
   const [modelFilter, setModelFilter] = useState("");
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [currentStep, setCurrentStep] = useState<number>(1);
+  const [progressMessage, setProgressMessage] = useState<string>("Đang khởi tạo tác vụ định giá SSE...");
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const activeJobIdRef = useRef<string | null>(null);
+  const currentStepRef = useRef<number>(1);
+  const progressMessageRef = useRef<string>("");
 
   const handleToggleDetail = () => {
     setShowDetail((prev) => {
@@ -123,11 +138,42 @@ export default function AiValuationModal({
     return list;
   }, [result]);
 
-  // Trigger analysis automatically when modal opens
+  // Trigger analysis automatically when modal opens (hoặc kết nối lại job đang chạy nền của đúng SIM)
   useEffect(() => {
     runValuation();
+    return () => {
+      streamAbortRef.current?.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleCloseWithBackgroundHandoff = () => {
+    const jobId = activeJobIdRef.current;
+    if (status === "loading" && jobId) {
+      streamAbortRef.current?.abort();
+      const cleanPhone = sim.simNumber.replace(/\D/g, "");
+      dispatchBackgroundValuationStart({
+        jobId,
+        phoneNumber: cleanPhone,
+        simNumberId: sim.id,
+        currentStep: currentStepRef.current || 1,
+        totalSteps: 5,
+        statusMessage: progressMessageRef.current || "Đang thẩm định SIM ở chế độ nền...",
+        startedAt: Date.now(),
+      });
+      const infoToast = {
+        type: "info" as const,
+        title: `Đang định giá SIM ${sim.simNumber} chạy nền`,
+        message: "Bạn có thể chuyển sang tab/chức năng khác. Hệ thống sẽ thông báo ngay khi hoàn tất!",
+        duration: 5500,
+      };
+      addToast?.(infoToast);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("trustsim_toast", { detail: infoToast }));
+      }
+    }
+    onClose();
+  };
 
   useEffect(() => {
     if (!/^[0-9a-fA-F-]{36}$/.test(sim.id)) return;
@@ -152,19 +198,104 @@ export default function AiValuationModal({
     return () => { active = false; };
   }, [appliedFilter, historyPage, modelFilter, sim.id, result]);
 
-  const runValuation = async () => {
+  const runValuation = async (forceNew = false) => {
+    streamAbortRef.current?.abort();
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
     setStatus("loading");
     setResult(null);
     setErrorMsg("");
     setShowDetail(false);
-    try {
-      const res = await aiValuationService.estimatePrice({
-        phoneNumber: sim.simNumber.replace(/\D/g, ""),
+    setCurrentStep(1);
+    currentStepRef.current = 1;
+    setProgressMessage("Đang khởi tạo phiên định giá 5 bước (SSE)...");
+    progressMessageRef.current = "Đang khởi tạo phiên định giá 5 bước (SSE)...";
+
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+
+    const cleanPhone = sim.simNumber.replace(/\D/g, "");
+    const existing = !forceNew ? getActiveBackgroundValuationJob() : null;
+    const canResume = Boolean(
+      existing?.jobId &&
+        ((existing.simNumberId && existing.simNumberId === sim.id) ||
+          (existing.phoneNumber && existing.phoneNumber.replace(/\D/g, "") === cleanPhone))
+    );
+
+    const handleJobStarted = (jobId: string) => {
+      activeJobIdRef.current = jobId;
+      setActiveJobId(jobId);
+      saveActiveBackgroundValuationJob({
+        jobId,
+        phoneNumber: cleanPhone,
         simNumberId: sim.id,
+        currentStep: 1,
+        totalSteps: 5,
+        statusMessage: "Đang thẩm định...",
+        startedAt: Date.now(),
       });
+    };
+
+    const handleProgress = (ev: { step?: number; message?: string; jobId?: string; totalSteps?: number }) => {
+      const nextStep = ev.step || 1;
+      const nextMsg = ev.message || "Đang xử lý...";
+      currentStepRef.current = nextStep;
+      progressMessageRef.current = nextMsg;
+      setCurrentStep(nextStep);
+      setProgressMessage(nextMsg);
+      if (ev.jobId) {
+        activeJobIdRef.current = ev.jobId;
+        setActiveJobId(ev.jobId);
+        saveActiveBackgroundValuationJob({
+          jobId: ev.jobId,
+          phoneNumber: cleanPhone,
+          simNumberId: sim.id,
+          currentStep: nextStep,
+          totalSteps: ev.totalSteps || 5,
+          statusMessage: nextMsg,
+          startedAt: Date.now(),
+        });
+      }
+    };
+
+    try {
+      let res: SimValuationDto | null = null;
+      if (canResume && existing) {
+        handleJobStarted(existing.jobId);
+        res = await aiValuationService.streamExistingJob(
+          existing.jobId,
+          { onJobStarted: handleJobStarted, onEvent: handleProgress },
+          controller.signal
+        );
+      } else {
+        res = await aiValuationService.streamEstimatePrice(
+          { phoneNumber: cleanPhone, simNumberId: sim.id },
+          { onJobStarted: handleJobStarted, onEvent: handleProgress },
+          controller.signal
+        );
+      }
+
+      if (!res) {
+        res = await aiValuationService.estimatePrice({
+          phoneNumber: cleanPhone,
+          simNumberId: sim.id,
+        });
+      }
+
+      clearActiveBackgroundValuationJob(activeJobIdRef.current || undefined);
+      activeJobIdRef.current = null;
+      setActiveJobId(null);
       setResult(res);
       setStatus("done");
     } catch (err: any) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      clearActiveBackgroundValuationJob(activeJobIdRef.current || undefined);
+      activeJobIdRef.current = null;
+      setActiveJobId(null);
       setErrorMsg(err.message || "Không thể kết nối với hệ thống AI. Vui lòng thử lại.");
       setStatus("error");
     }
@@ -176,12 +307,14 @@ export default function AiValuationModal({
     setApplyingPrice(true);
     try {
       const isGuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(sim.id);
-      if (isGuid) {
-        await updateSim(sim.id, {
-          price: newPrice,
-          phonePrefixId: sim.phonePrefixId,
-          formatRhythmId: sim.formatRhythmId,
-        });
+      const hasValuationId = Boolean(
+        result.valuationId &&
+          /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(result.valuationId)
+      );
+      if (hasValuationId) {
+        await aiValuationService.applyValuationPrice(result.valuationId);
+      } else if (isGuid) {
+        await updateSimPrice(sim.id, newPrice);
       }
       setAppliedPrice(newPrice);
       onSimUpdated?.({ ...sim, estimatedValue: newPrice });
@@ -219,7 +352,7 @@ export default function AiValuationModal({
   return (
     <div
       className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-fade-in"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onClick={(e) => e.target === e.currentTarget && handleCloseWithBackgroundHandoff()}
     >
       <div className="bg-white rounded-[20px] w-full max-w-[540px] shadow-2xl border border-slate-100 animate-fade-up flex flex-col max-h-[92vh] overflow-hidden">
         {/* ── Header ── */}
@@ -240,7 +373,7 @@ export default function AiValuationModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseWithBackgroundHandoff}
             className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
             aria-label="Đóng"
           >
@@ -270,30 +403,15 @@ export default function AiValuationModal({
             </div>
           </div>
 
-          {/* ── Loading State ── */}
+          {/* ── Loading State (SSE 5 bước + Chạy nền) ── */}
           {status === "loading" && (
-            <div className="flex flex-col items-center justify-center py-10 gap-4">
-              {/* Animated AI Brain Spinner */}
-              <div className="relative w-16 h-16">
-                <div className="absolute inset-0 rounded-full border-4 border-violet-100 animate-ping opacity-30" />
-                <div className="absolute inset-0 rounded-full border-4 border-t-violet-500 border-r-indigo-400 border-b-blue-400 border-l-transparent animate-spin" />
-                <div className="absolute inset-3 flex items-center justify-center">
-                  <Sparkles size={18} className="text-violet-500" />
-                </div>
-              </div>
-              <div className="text-center">
-                <p className="text-sm font-bold text-[#001743]">AI đang phân tích số SIM...</p>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Đối soát dữ liệu thị trường · Tính phong thủy · Nhận diện thế số
-                </p>
-              </div>
-              {/* Progress skeleton */}
-              <div className="w-full space-y-2 animate-pulse">
-                <div className="h-2.5 bg-slate-100 rounded-full w-full" />
-                <div className="h-2.5 bg-slate-100 rounded-full w-4/5 mx-auto" />
-                <div className="h-2.5 bg-slate-100 rounded-full w-3/5 mx-auto" />
-              </div>
-            </div>
+            <ValuationProgressSteps
+              currentStep={currentStep}
+              statusMessage={progressMessage}
+              jobId={activeJobId}
+              onRunInBackground={handleCloseWithBackgroundHandoff}
+              backgroundDisabled={!activeJobId}
+            />
           )}
 
           {/* ── Error State ── */}
@@ -308,7 +426,7 @@ export default function AiValuationModal({
               </div>
               <button
                 type="button"
-                onClick={runValuation}
+                onClick={() => void runValuation(true)}
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#001743] text-white text-xs font-bold rounded-full transition-colors hover:bg-[#00266B] cursor-pointer"
               >
                 <RefreshCw size={13} />
@@ -501,17 +619,17 @@ export default function AiValuationModal({
         <div className="px-5 py-3 border-t border-slate-100 bg-white flex items-center justify-between gap-2.5 shrink-0 z-10 shadow-[0_-4px_12px_rgba(0,0,0,0.03)]">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseWithBackgroundHandoff}
             className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-full text-xs font-semibold transition-colors cursor-pointer"
           >
-            Đóng
+            {status === "loading" && activeJobId ? "Thu gọn chạy nền" : "Đóng"}
           </button>
 
           <div className="flex items-center gap-2">
             {status === "done" && (
               <button
                 type="button"
-                onClick={runValuation}
+                onClick={() => void runValuation(true)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-full text-xs font-semibold transition-colors cursor-pointer"
               >
                 <RefreshCw size={12} />

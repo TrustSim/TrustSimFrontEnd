@@ -2,7 +2,23 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Alert, App, Button, Empty, Input, Modal, Select, Segmented, Spin, Table, Tag, Timeline, Tooltip } from "antd";
+import {
+  Alert,
+  App,
+  Badge,
+  Button,
+  Empty,
+  Input,
+  Modal,
+  Select,
+  Segmented,
+  Space,
+  Spin,
+  Table,
+  Tag,
+  Timeline,
+  Tooltip,
+} from "antd";
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,22 +27,36 @@ import {
   ExternalLink,
   Eye,
   FileImage,
+  Flag,
   Inbox,
   List,
+  Lock,
   Maximize2,
   RefreshCw,
   RotateCw,
+  Unlock,
+  UserCheck,
+  UserCog,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { ApiError } from "@/services/apiClient";
 import { getApiBaseUrl } from "@/services/apiConfig";
+import { authService } from "@/services/authService";
+import { notificationHubService } from "@/services/notificationHubService";
 import { tradeService } from "@/services/tradeService";
+import { userService, UserRoleEnum, type AdminUserDetailDto } from "@/services/userService";
 import type {
-  PendingTransferReviewDto,
   SimTransferDetailsDto,
-  TradeTransactionDto,
+  TransferProofConflictDataDto,
   TransferProofDto,
   TransferProofImageDto,
+  TransferProofQueueItemDto,
+  TransferProofQueueView,
+  TransferProofReviewCapabilitiesDto,
+  TransferProofReviewDetailDto,
+  TransferProofReviewEventDto,
+  TransferProofReviewStateDto,
 } from "@/types/trade";
 import styles from "./AdminTransferReviewTab.module.css";
 
@@ -46,6 +76,7 @@ interface ProofHistoryEntry {
 
 interface ReviewRow {
   id: string;
+  auctionId: string;
   tradeId: string;
   tradeCode: string;
   auctionCode?: string;
@@ -58,8 +89,8 @@ interface ReviewRow {
   simTransferStatus: string;
   hasApprovedSeller: boolean;
   hasApprovedBuyer: boolean;
-  liquidationDocumentUrl?: string | null;
   images: TransferProofImageDto[];
+  imageCount: number;
   submitted: string;
   verifiedAt?: string | null;
   attempt: number;
@@ -67,22 +98,15 @@ interface ReviewRow {
   note: string;
   reason?: string;
   partyHistory: ProofHistoryEntry[];
-}
-
-interface TradeProofSource {
-  tradeId: string;
-  tradeTransactionCode: string;
-  simPhoneNumber: string;
-  sellerName: string;
-  buyerName: string;
-  escrowAmount: number;
-  simTransferStatus: string;
-  hasApprovedSeller: boolean;
-  hasApprovedBuyer: boolean;
-  liquidationDocumentUrl?: string | null;
-  auctionCode?: string;
-  sellerProofs: TransferProofDto[];
-  buyerProofs: TransferProofDto[];
+  version: number;
+  assignedToUserId?: string | null;
+  assignedToDisplayName?: string | null;
+  claimedAt?: string | null;
+  reviewDueAt?: string | null;
+  isPriority: boolean;
+  priorityReason?: string | null;
+  isOverdue: boolean;
+  capabilities: TransferProofReviewCapabilitiesDto;
 }
 
 const statusLabels: Record<ReviewStatus, string> = {
@@ -91,6 +115,16 @@ const statusLabels: Record<ReviewStatus, string> = {
   rejected: "Đã từ chối",
   withdrawn: "Đã rút",
 };
+
+const QUEUE_TAB_OPTIONS: { value: TransferProofQueueView; label: string }[] = [
+  { value: "UNASSIGNED", label: "Chờ nhận xử lý" },
+  { value: "MINE", label: "Hồ sơ của tôi" },
+  { value: "OVERDUE", label: "Quá hạn SLA" },
+  { value: "PRIORITY", label: "Ưu tiên" },
+];
+
+const CLAIM_REQUIRED_BANNER =
+  "Phiên này chưa được bạn nhận duyệt (hoặc đã được chuyển cho người khác). Vui lòng bấm Nhận duyệt (Claim) ở tab Chờ nhận xử lý (UNASSIGNED) để mở khóa.";
 
 const formatVND = (value: number) =>
   new Intl.NumberFormat("vi-VN", {
@@ -130,6 +164,10 @@ function mapProofStatus(status?: string): ReviewStatus {
   return "pending";
 }
 
+function mapParty(proofType?: string): ReviewParty {
+  return (proofType || "").toUpperCase() === "BUYER_RECEIPT" ? "buyer" : "seller";
+}
+
 function resolveImageUrl(url?: string | null): string {
   if (!url) return "";
   if (/^(https?:|data:|blob:)/i.test(url)) return url;
@@ -138,7 +176,11 @@ function resolveImageUrl(url?: string | null): string {
   return `${base}${path}`;
 }
 
-function normalizeImages(proof: TransferProofDto): TransferProofImageDto[] {
+function normalizeImages(proof: {
+  id: string;
+  imageUrl?: string | null;
+  images?: TransferProofImageDto[] | null;
+}): TransferProofImageDto[] {
   const list = [...(proof.images ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   if (list.length > 0) return list;
   if (proof.imageUrl) {
@@ -154,117 +196,140 @@ function normalizeImages(proof: TransferProofDto): TransferProofImageDto[] {
   return [];
 }
 
-function buildRowsFromTradeSource(source: TradeProofSource): ReviewRow[] {
-  const rows: ReviewRow[] = [];
+function rowFromQueueItem(item: TransferProofQueueItemDto, existing?: ReviewRow): ReviewRow {
+  const party = mapParty(item.proofType);
+  return {
+    id: item.proofId,
+    auctionId: item.auctionId,
+    tradeId: item.tradeId,
+    tradeCode: item.tradeTransactionCode,
+    auctionCode: item.auctionCode || undefined,
+    sim: item.simPhoneNumber,
+    party,
+    name: item.submitterDisplayName || (party === "seller" ? "Người bán" : "Người mua"),
+    sellerName: existing?.sellerName || (party === "seller" ? item.submitterDisplayName : "Người bán"),
+    buyerName: existing?.buyerName || (party === "buyer" ? item.submitterDisplayName : "Người mua"),
+    escrowAmount: existing?.escrowAmount ?? 0,
+    simTransferStatus: existing?.simTransferStatus ?? "PENDING",
+    hasApprovedSeller: existing?.hasApprovedSeller ?? party === "buyer",
+    hasApprovedBuyer: existing?.hasApprovedBuyer ?? false,
+    images: existing?.id === item.proofId ? existing.images : [],
+    imageCount: item.imageCount,
+    submitted: item.createdAt,
+    verifiedAt: existing?.verifiedAt ?? null,
+    attempt: existing?.attempt ?? 1,
+    status: mapProofStatus(item.proofStatus),
+    note: item.description?.trim() || "",
+    reason: existing?.reason,
+    partyHistory: existing?.partyHistory ?? [],
+    version: item.version,
+    assignedToUserId: item.assignedToUserId ?? null,
+    assignedToDisplayName: item.assignedToDisplayName ?? null,
+    claimedAt: item.claimedAt ?? null,
+    reviewDueAt: item.reviewDueAt ?? null,
+    isPriority: item.isPriority,
+    priorityReason: item.priorityReason ?? null,
+    isOverdue: item.isOverdue,
+    capabilities: item.capabilities,
+  };
+}
 
-  const processParty = (proofs: TransferProofDto[], party: ReviewParty) => {
-    const sorted = [...proofs].sort(
-      (a, b) => new Date(a.createdDate).getTime() - new Date(b.createdDate).getTime()
-    );
+function applyStateToRow(row: ReviewRow, state: TransferProofReviewStateDto): ReviewRow {
+  return {
+    ...row,
+    status: mapProofStatus(state.proofStatus),
+    version: state.version,
+    assignedToUserId: state.assignedToUserId ?? null,
+    assignedToDisplayName: state.assignedToDisplayName ?? null,
+    claimedAt: state.claimedAt ?? null,
+    reviewDueAt: state.reviewDueAt ?? null,
+    isPriority: state.isPriority,
+    priorityReason: state.priorityReason ?? null,
+    isOverdue: state.isOverdue,
+    capabilities: state.capabilities,
+  };
+}
 
-    let activeAttempt = 0;
-    const historyEntries: ProofHistoryEntry[] = [];
+function buildPartyHistory(proofs: TransferProofDto[], targetParty: ReviewParty, targetProofId: string): {
+  attempt: number;
+  history: ProofHistoryEntry[];
+} {
+  const partyProofs = proofs
+    .filter((p) => mapParty(p.proofType) === targetParty)
+    .sort((a, b) => new Date(a.createdDate).getTime() - new Date(b.createdDate).getTime());
 
-    const numbered = sorted.map((proof) => {
-      const status = mapProofStatus(proof.proofStatus);
-      const images = normalizeImages(proof);
-      const attempt = status === "withdrawn" ? 0 : ++activeAttempt;
+  let activeAttempt = 0;
+  const entries: ProofHistoryEntry[] = [];
+  let matchedAttempt = 1;
 
-      if (status !== "withdrawn") {
-        historyEntries.push({
-          id: proof.id,
-          attempt,
-          status,
-          createdDate: proof.createdDate,
-          verifiedAt: proof.verifiedAt,
-          imageCount: images.length,
-          rejectionReason: proof.rejectionReason,
-          description: proof.description,
-        });
-      }
-
-      return { proof, status, images, attempt };
-    });
-
-    for (const item of numbered) {
-      const upToIndex = historyEntries.findIndex((entry) => entry.id === item.proof.id);
-      const relevantHistory =
-        upToIndex >= 0 ? historyEntries.slice(0, upToIndex + 1) : [...historyEntries];
-
-      rows.push({
-        id: item.proof.id,
-        tradeId: source.tradeId,
-        tradeCode: source.tradeTransactionCode,
-        auctionCode: source.auctionCode,
-        sim: source.simPhoneNumber,
-        party,
-        name: party === "seller" ? source.sellerName : source.buyerName,
-        sellerName: source.sellerName,
-        buyerName: source.buyerName,
-        escrowAmount: source.escrowAmount,
-        simTransferStatus: source.simTransferStatus,
-        hasApprovedSeller: source.hasApprovedSeller,
-        hasApprovedBuyer: source.hasApprovedBuyer,
-        liquidationDocumentUrl: source.liquidationDocumentUrl,
-        images: item.images,
-        submitted: item.proof.createdDate,
-        verifiedAt: item.proof.verifiedAt,
-        attempt: item.attempt || 1,
-        status: item.status,
-        note: item.proof.description?.trim() || "",
-        reason: item.proof.rejectionReason?.trim() || undefined,
-        partyHistory: relevantHistory,
+  for (const proof of partyProofs) {
+    const status = mapProofStatus(proof.proofStatus);
+    const images = normalizeImages(proof);
+    const attempt = status === "withdrawn" ? 0 : ++activeAttempt;
+    if (proof.id === targetProofId) {
+      matchedAttempt = attempt || 1;
+    }
+    if (status !== "withdrawn") {
+      entries.push({
+        id: proof.id,
+        attempt,
+        status,
+        createdDate: proof.createdDate,
+        verifiedAt: proof.verifiedAt,
+        imageCount: images.length,
+        rejectionReason: proof.rejectionReason,
+        description: proof.description,
       });
     }
-  };
+  }
 
-  processParty(source.sellerProofs, "seller");
-  processParty(source.buyerProofs, "buyer");
-  return rows;
-}
-
-function sourceFromPendingDto(dto: PendingTransferReviewDto): TradeProofSource {
+  const upToIndex = entries.findIndex((e) => e.id === targetProofId);
   return {
-    tradeId: dto.tradeId,
-    tradeTransactionCode: dto.tradeTransactionCode,
-    simPhoneNumber: dto.simPhoneNumber,
-    sellerName: dto.sellerName || "Người bán",
-    buyerName: dto.buyerName || "Người mua",
-    escrowAmount: Number(dto.escrowAmount || 0),
-    simTransferStatus: dto.simTransferStatus,
-    hasApprovedSeller: dto.hasApprovedSeller,
-    hasApprovedBuyer: dto.hasApprovedBuyer,
-    liquidationDocumentUrl: dto.liquidationDocumentUrl,
-    auctionCode: dto.auctionCode || undefined,
-    sellerProofs: dto.sellerProofs ?? [],
-    buyerProofs: dto.buyerProofs ?? [],
+    attempt: matchedAttempt,
+    history: upToIndex >= 0 ? entries.slice(0, upToIndex + 1) : entries,
   };
 }
 
-function sourceFromDetailsDto(
+function hydrateRowWithTradeDetails(
+  row: ReviewRow,
   details: SimTransferDetailsDto,
-  trade?: TradeTransactionDto,
-  fallback?: ReviewRow
-): TradeProofSource {
+  reviewDetail?: TransferProofReviewDetailDto | null
+): ReviewRow {
   const proofs = details.proofs ?? [];
-  const sellerProofs = proofs.filter((p) => p.proofType === "SELLER_HANDOVER");
-  const buyerProofs = proofs.filter((p) => p.proofType === "BUYER_RECEIPT");
+  const sellerProofs = proofs.filter((p) => mapParty(p.proofType) === "seller");
+  const buyerProofs = proofs.filter((p) => mapParty(p.proofType) === "buyer");
+  const matchedProof = proofs.find((p) => p.id === row.id);
+  const images = matchedProof
+    ? normalizeImages(matchedProof)
+    : reviewDetail?.images?.length
+      ? reviewDetail.images
+      : row.images;
 
-  return {
-    tradeId: details.tradeId,
-    tradeTransactionCode: details.tradeTransactionCode || trade?.tradeTransactionCode || fallback?.tradeCode || "",
-    simPhoneNumber: details.simPhoneNumber || trade?.simPhoneNumber || fallback?.sim || "",
-    sellerName: trade?.sellerName || fallback?.sellerName || "Người bán",
-    buyerName: trade?.buyerName || fallback?.buyerName || "Người mua",
-    escrowAmount: Number(details.escrowAmount ?? trade?.escrowAmount ?? fallback?.escrowAmount ?? 0),
-    simTransferStatus: details.simTransferStatus,
+  const { attempt, history } = buildPartyHistory(proofs, row.party, row.id);
+  const nextVersion =
+    reviewDetail?.state.version ??
+    (typeof matchedProof?.version === "number" && matchedProof.version >= 1 ? matchedProof.version : row.version);
+
+  const hydrated: ReviewRow = {
+    ...row,
+    tradeCode: details.tradeTransactionCode || row.tradeCode,
+    sim: details.simPhoneNumber || row.sim,
+    escrowAmount: Number(details.escrowAmount ?? row.escrowAmount ?? 0),
+    simTransferStatus: details.simTransferStatus || row.simTransferStatus,
     hasApprovedSeller: sellerProofs.some((p) => mapProofStatus(p.proofStatus) === "approved"),
     hasApprovedBuyer: buyerProofs.some((p) => mapProofStatus(p.proofStatus) === "approved"),
-    liquidationDocumentUrl: fallback?.liquidationDocumentUrl,
-    auctionCode: fallback?.auctionCode,
-    sellerProofs,
-    buyerProofs,
+    images,
+    imageCount: images.length || row.imageCount,
+    attempt,
+    partyHistory: history.length ? history : row.partyHistory,
+    status: matchedProof ? mapProofStatus(matchedProof.proofStatus) : row.status,
+    note: matchedProof?.description?.trim() ?? reviewDetail?.description?.trim() ?? row.note,
+    reason: matchedProof?.rejectionReason?.trim() ?? reviewDetail?.rejectionReason?.trim() ?? row.reason,
+    verifiedAt: matchedProof?.verifiedAt ?? reviewDetail?.verifiedAt ?? row.verifiedAt,
+    version: nextVersion,
   };
+
+  return reviewDetail?.state ? applyStateToRow(hydrated, reviewDetail.state) : hydrated;
 }
 
 function waitLabel(row: ReviewRow, nowMs: number) {
@@ -282,23 +347,54 @@ function StatusTag({ status }: { status: ReviewStatus }) {
   return <Tag className={styles[status]}>{statusLabels[status]}</Tag>;
 }
 
+function extractConflictLatest(err: unknown): TransferProofReviewStateDto | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  const payload = err.data as TransferProofConflictDataDto | undefined;
+  return payload?.latest ?? null;
+}
+
+function parseNotificationMetadata(raw?: string | null): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 export default function AdminTransferReviewTab() {
-  const { modal } = App.useApp();
+  const { modal, message } = App.useApp();
+  const currentUser = authService.getUser();
+  const currentRole = (currentUser?.role || "").toUpperCase();
+  const isAdmin = currentRole === "ADMIN";
+
+  const [queueTab, setQueueTab] = useState<TransferProofQueueView>("UNASSIGNED");
+  const [pageIndex, setPageIndex] = useState(1);
+  const [pageSize] = useState(20);
+  const [totalCount, setTotalCount] = useState(0);
+  const [tabCounts, setTabCounts] = useState<{ UNASSIGNED: number; MINE: number; OVERDUE: number; PRIORITY: number }>({
+    UNASSIGNED: 0,
+    MINE: 0,
+    OVERDUE: 0,
+    PRIORITY: 0,
+  });
+
   const [rows, setRows] = useState<ReviewRow[]>([]);
+  const [selectedSnapshot, setSelectedSnapshot] = useState<ReviewRow | null>(null);
+  const [selectedEvents, setSelectedEvents] = useState<TransferProofReviewEventDto[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadingArchive, setLoadingArchive] = useState(false);
-  const [archiveLoaded, setArchiveLoaded] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [claimLockedMessage, setClaimLockedMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState("");
   const [rejectError, setRejectError] = useState("");
 
   const [view, setView] = useState<"table" | "inbox">("table");
   const [party, setParty] = useState<"all" | ReviewParty>("all");
-  const [status, setStatus] = useState<"all" | ReviewStatus>("pending");
-  const [period, setPeriod] = useState<"all" | "today" | "7d" | "30d">("all");
-  const [sort, setSort] = useState<"oldest" | "newest">("oldest");
   const [keyword, setKeyword] = useState("");
+  const [debouncedKeyword, setDebouncedKeyword] = useState("");
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [imageIndex, setImageIndex] = useState(0);
@@ -310,119 +406,195 @@ export default function AdminTransferReviewTab() {
   const [reason, setReason] = useState("");
   const [result, setResult] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Admin Reassign / Unassign / Priority modals
+  const [staffOptions, setStaffOptions] = useState<AdminUserDetailDto[]>([]);
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [reassignTargetUserId, setReassignTargetUserId] = useState<string>("");
+  const [reassignReason, setReassignReason] = useState("");
+  const [unassignOpen, setUnassignOpen] = useState(false);
+  const [unassignReason, setUnassignReason] = useState("");
+  const [priorityOpen, setPriorityOpen] = useState(false);
+  const [priorityReason, setPriorityReason] = useState("");
+
   const tableScroll = useRef(0);
+  const selectedRef = useRef<ReviewRow | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedKeyword(keyword.trim());
+      setPageIndex(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [keyword]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 60000);
     return () => window.clearInterval(timer);
   }, []);
 
-  const loadData = useCallback(async (includeArchive: boolean) => {
-    if (includeArchive) {
-      setLoadingArchive(true);
-    } else {
-      setLoading(true);
-    }
-    setLoadError("");
-
+  const refreshBadgeCounts = useCallback(async () => {
     try {
-      const pendingDtos = await tradeService.adminGetPendingTransferReviews();
-      const sourceByTradeId = new Map<string, TradeProofSource>();
-
-      for (const dto of pendingDtos) {
-        sourceByTradeId.set(dto.tradeId, sourceFromPendingDto(dto));
-      }
-
-      if (includeArchive) {
-        const [pendingTradesRes, completedTradesRes] = await Promise.allSettled([
-          tradeService.adminGetAllTrades({ status: "PendingTransfer", pageSize: 50 }),
-          tradeService.adminGetAllTrades({ status: "Completed", pageSize: 20 }),
-        ]);
-
-        const candidateTrades: TradeTransactionDto[] = [];
-        if (pendingTradesRes.status === "fulfilled") {
-          candidateTrades.push(...(pendingTradesRes.value.items ?? []));
-        }
-        if (completedTradesRes.status === "fulfilled") {
-          candidateTrades.push(...(completedTradesRes.value.items ?? []));
-        }
-
-        const missingTrades = candidateTrades.filter((t) => !sourceByTradeId.has(t.id));
-        if (missingTrades.length > 0) {
-          const detailResults = await Promise.allSettled(
-            missingTrades.map((t) => tradeService.getSimTransferDetails(t.id))
-          );
-
-          detailResults.forEach((res, idx) => {
-            if (res.status === "fulfilled") {
-              const trade = missingTrades[idx];
-              sourceByTradeId.set(trade.id, sourceFromDetailsDto(res.value, trade));
-            }
-          });
-        }
-        setArchiveLoaded(true);
-      }
-
-      const nextRows: ReviewRow[] = [];
-      for (const source of sourceByTradeId.values()) {
-        nextRows.push(...buildRowsFromTradeSource(source));
-      }
-
-      setRows(nextRows);
-    } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : "Không thể tải danh sách hồ sơ kiểm duyệt."
-      );
-    } finally {
-      setLoading(false);
-      setLoadingArchive(false);
+      const [unassigned, mine, overdue, priority] = await Promise.allSettled([
+        tradeService.getProofReviewQueue({ view: "UNASSIGNED", pageIndex: 1, pageSize: 1 }),
+        tradeService.getProofReviewQueue({ view: "MINE", pageIndex: 1, pageSize: 1 }),
+        tradeService.getProofReviewQueue({ view: "OVERDUE", pageIndex: 1, pageSize: 1 }),
+        tradeService.getProofReviewQueue({ view: "PRIORITY", pageIndex: 1, pageSize: 1 }),
+      ]);
+      setTabCounts({
+        UNASSIGNED: unassigned.status === "fulfilled" ? unassigned.value.totalCount : 0,
+        MINE: mine.status === "fulfilled" ? mine.value.totalCount : 0,
+        OVERDUE: overdue.status === "fulfilled" ? overdue.value.totalCount : 0,
+        PRIORITY: priority.status === "fulfilled" ? priority.value.totalCount : 0,
+      });
+    } catch {
+      // Giữ nguyên số đếm hiện tại nếu gọi phụ thất bại
     }
   }, []);
 
-  useEffect(() => {
-    void loadData(false);
-  }, [loadData]);
+  const loadQueue = useCallback(
+    async (targetView: TransferProofQueueView = queueTab, targetPage: number = pageIndex) => {
+      setLoading(true);
+      setLoadError("");
+      try {
+        const res = await tradeService.getProofReviewQueue({
+          view: targetView,
+          pageIndex: targetPage,
+          pageSize,
+          keyword: debouncedKeyword || undefined,
+        });
 
-  useEffect(() => {
-    if (status !== "pending" && !archiveLoaded && !loading) {
-      void loadData(true);
-    }
-  }, [status, archiveLoaded, loading, loadData]);
-
-  const pendingCount = useMemo(
-    () => rows.filter((row) => row.status === "pending").length,
-    [rows]
+        setTotalCount(res.totalCount);
+        setTabCounts((prev) => ({ ...prev, [targetView]: res.totalCount }));
+        setRows((previous) => {
+          const prevMap = new Map(previous.map((r) => [r.id, r]));
+          return res.items.map((item) => rowFromQueueItem(item, prevMap.get(item.proofId)));
+        });
+        void refreshBadgeCounts();
+      } catch (err) {
+        setLoadError(
+          err instanceof Error ? err.message : "Không thể tải hàng đợi kiểm duyệt bằng chứng."
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [queueTab, pageIndex, pageSize, debouncedKeyword, refreshBadgeCounts]
   );
 
-  const filtered = useMemo(() => {
-    const cleanKeyword = keyword.trim().toLocaleLowerCase("vi");
-    const todayStr = new Date(nowMs).toDateString();
+  useEffect(() => {
+    void loadQueue(queueTab, pageIndex);
+  }, [loadQueue, queueTab, pageIndex]);
 
-    return rows
-      .filter((row) => {
-        if (party !== "all" && row.party !== party) return false;
-        if (status !== "all" && row.status !== status) return false;
+  const hydrateProofDetail = useCallback(async (row: ReviewRow) => {
+    setDetailLoading(true);
+    setClaimLockedMessage("");
+    try {
+      const [reviewDetailRes, transferDetailsRes] = await Promise.allSettled([
+        tradeService.getProofReviewDetail(row.id, 1, 20),
+        tradeService.getSimTransferDetails(row.tradeId),
+      ]);
 
-        if (period !== "all") {
-          const submittedDate = new Date(row.submitted);
-          if (Number.isNaN(submittedDate.getTime())) return false;
-          if (period === "today" && submittedDate.toDateString() !== todayStr) return false;
-          if (period === "7d" && nowMs - submittedDate.getTime() > 7 * 86400000) return false;
-          if (period === "30d" && nowMs - submittedDate.getTime() > 30 * 86400000) return false;
+      const reviewDetail =
+        reviewDetailRes.status === "fulfilled" ? reviewDetailRes.value : null;
+      if (reviewDetail?.events?.items) {
+        setSelectedEvents(reviewDetail.events.items);
+      }
+
+      let updatedRow = reviewDetail?.state ? applyStateToRow(row, reviewDetail.state) : row;
+      if (reviewDetail?.images?.length && updatedRow.images.length === 0) {
+        updatedRow = {
+          ...updatedRow,
+          images: reviewDetail.images,
+          imageCount: reviewDetail.images.length,
+        };
+      }
+
+      if (transferDetailsRes.status === "fulfilled") {
+        updatedRow = hydrateRowWithTradeDetails(updatedRow, transferDetailsRes.value, reviewDetail);
+      } else {
+        const err = transferDetailsRes.reason;
+        if (err instanceof ApiError && err.status === 403) {
+          const rawMsg = err.message || "";
+          const isClaimGate =
+            updatedRow.capabilities.canClaim ||
+            rawMsg.toLowerCase().includes("claim") ||
+            rawMsg.toLowerCase().includes("nhận duyệt");
+          setClaimLockedMessage(isClaimGate ? CLAIM_REQUIRED_BANNER : rawMsg);
+        } else if (err instanceof Error) {
+          setActionError(err.message);
         }
+      }
 
-        if (!cleanKeyword) return true;
-        const searchable = `${row.tradeCode} ${row.auctionCode || ""} ${row.sim} ${row.name} ${row.sellerName} ${row.buyerName}`.toLocaleLowerCase("vi");
-        return searchable.includes(cleanKeyword);
-      })
-      .sort((a, b) =>
-        sort === "oldest"
-          ? a.submitted.localeCompare(b.submitted)
-          : b.submitted.localeCompare(a.submitted)
-      );
-  }, [rows, party, status, period, keyword, sort, nowMs]);
+      setSelectedSnapshot(updatedRow);
+      setRows((prev) => prev.map((r) => (r.id === updatedRow.id ? updatedRow : r)));
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
 
-  const selected = rows.find((row) => row.id === selectedId) ?? null;
+  const selected = useMemo(() => {
+    if (!selectedId) return null;
+    if (selectedSnapshot && selectedSnapshot.id === selectedId) {
+      const inList = rows.find((r) => r.id === selectedId);
+      if (inList && inList.version > selectedSnapshot.version) {
+        return {
+          ...selectedSnapshot,
+          ...inList,
+          images: selectedSnapshot.images.length ? selectedSnapshot.images : inList.images,
+          partyHistory: selectedSnapshot.partyHistory.length
+            ? selectedSnapshot.partyHistory
+            : inList.partyHistory,
+        };
+      }
+      return selectedSnapshot;
+    }
+    return rows.find((r) => r.id === selectedId) ?? null;
+  }, [rows, selectedId, selectedSnapshot]);
+
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
+
+  // Realtime SignalR: Tự động làm mới tab MINE & chi tiết giao dịch khi có TRANSFER_PROOF_SUBMITTED
+  useEffect(() => {
+    const unsubscribe = notificationHubService.subscribeNotification((notif) => {
+      const meta = parseNotificationMetadata(notif.metadataJson);
+      const stage = String(meta.stage || meta.Stage || "").toUpperCase();
+      const rawType = String(notif.notificationType ?? "").toUpperCase();
+      const isProofSubmitted =
+        rawType.includes("TRANSFER_PROOF_SUBMITTED") ||
+        stage === "SELLER_PROOF_SUBMITTED" ||
+        stage === "BUYER_PROOF_SUBMITTED";
+
+      if (!isProofSubmitted) return;
+
+      void refreshBadgeCounts();
+      void loadQueue(queueTab, pageIndex);
+
+      const active = selectedRef.current;
+      const notifTradeId = String(meta.tradeId || meta.TradeId || notif.referenceId || "").toLowerCase();
+      const notifAuctionId = String(meta.auctionId || meta.AuctionId || "").toLowerCase();
+      if (
+        active &&
+        ((notifTradeId && active.tradeId.toLowerCase() === notifTradeId) ||
+          (notifAuctionId && active.auctionId.toLowerCase() === notifAuctionId))
+      ) {
+        void hydrateProofDetail(active);
+      }
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [queueTab, pageIndex, loadQueue, refreshBadgeCounts, hydrateProofDetail]);
+
+  const filtered = useMemo(() => {
+    return rows.filter((row) => {
+      if (party !== "all" && row.party !== party) return false;
+      return true;
+    });
+  }, [rows, party]);
+
   const next = filtered.find((row) => row.status === "pending" && row.id !== selectedId);
   const queueRows =
     selected && !filtered.some((row) => row.id === selected.id) ? [selected, ...filtered] : filtered;
@@ -434,6 +606,8 @@ export default function AdminTransferReviewTab() {
   function open(row: ReviewRow) {
     if (view === "table") tableScroll.current = window.scrollY;
     setSelectedId(row.id);
+    setSelectedSnapshot(row);
+    setSelectedEvents([]);
     setView("inbox");
     setImageIndex(0);
     setRotation(0);
@@ -444,6 +618,7 @@ export default function AdminTransferReviewTab() {
     setRejecting(false);
     setRejectError("");
     setReason("");
+    void hydrateProofDetail(row);
   }
 
   function back() {
@@ -458,18 +633,76 @@ export default function AdminTransferReviewTab() {
     setImageError(false);
   }
 
-  const mergeTradeDetails = useCallback((details: SimTransferDetailsDto, fallbackRow: ReviewRow) => {
-    const updatedSource = sourceFromDetailsDto(details, undefined, fallbackRow);
-    const updatedTradeRows = buildRowsFromTradeSource(updatedSource);
+  const handleConflictOrError = useCallback(
+    (err: unknown, targetRow: ReviewRow, targetSetter: (msg: string) => void) => {
+      const latest = extractConflictLatest(err);
+      if (latest) {
+        const synced = applyStateToRow(targetRow, latest);
+        setSelectedSnapshot((prev) => (prev?.id === synced.id ? synced : prev));
+        setRows((prev) => prev.map((r) => (r.id === synced.id ? synced : r)));
+        void loadQueue(queueTab, pageIndex);
+        targetSetter(
+          err instanceof Error
+            ? err.message
+            : "Phiên bản hồ sơ đã thay đổi, hệ thống đã cập nhật trạng thái mới nhất."
+        );
+        return;
+      }
 
-    setRows((previous) => {
-      const otherRows = previous.filter((r) => r.tradeId !== details.tradeId);
-      return [...updatedTradeRows, ...otherRows];
-    });
-  }, []);
+      if (err instanceof ApiError && err.status === 403) {
+        const msg = err.message || CLAIM_REQUIRED_BANNER;
+        targetSetter(msg);
+        if (msg.toLowerCase().includes("claim") || msg.toLowerCase().includes("nhận duyệt")) {
+          setClaimLockedMessage(msg);
+        }
+        return;
+      }
+
+      targetSetter(
+        err instanceof Error ? err.message : "Không thể xử lý thao tác. Vui lòng thử lại."
+      );
+    },
+    [loadQueue, queueTab, pageIndex]
+  );
+
+  async function handleClaim(row: ReviewRow) {
+    if (!row.capabilities.canClaim || submitting) return;
+    setSubmitting(true);
+    setActionError("");
+    try {
+      const updatedState = await tradeService.claimProofReview(row.id, row.version);
+      const claimedRow = applyStateToRow(row, updatedState);
+      setSelectedId(claimedRow.id);
+      setSelectedSnapshot(claimedRow);
+      setClaimLockedMessage("");
+      message.success("Đã nhận duyệt (Claim) phiên đấu giá thành công.");
+
+      // Mở khóa ảnh + chi tiết ngay sau khi Claim, đồng thời cập nhật UNASSIGNED & MINE
+      await hydrateProofDetail(claimedRow);
+      setQueueTab("MINE");
+      setPageIndex(1);
+      await loadQueue("MINE", 1);
+      if (view === "table") {
+        setView("inbox");
+      }
+    } catch (err) {
+      handleConflictOrError(err, row, (msg) => {
+        setActionError(msg);
+        message.error(msg);
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function submitDecision(outcome: "approved" | "rejected", rejectionReason?: string) {
     if (!selected || selected.status !== "pending" || submitting) return;
+    const trimmedReason = rejectionReason?.trim() || "";
+    if (outcome === "rejected" && (trimmedReason.length < 1 || trimmedReason.length > 500)) {
+      setRejectError("Lý do từ chối hồ sơ là bắt buộc (1–500 ký tự).");
+      return;
+    }
+
     setSubmitting(true);
     setActionError("");
     setRejectError("");
@@ -477,10 +710,13 @@ export default function AdminTransferReviewTab() {
     try {
       const updated = await tradeService.reviewTransferProof(selected.id, {
         isApproved: outcome === "approved",
-        rejectionReason: outcome === "rejected" ? rejectionReason?.trim() : undefined,
+        rejectionReason: outcome === "rejected" ? trimmedReason : null,
+        expectedVersion: selected.version >= 1 ? selected.version : undefined,
       });
 
-      mergeTradeDetails(updated, selected);
+      const hydrated = hydrateRowWithTradeDetails(selected, updated);
+      setSelectedSnapshot(hydrated);
+      setRows((prev) => prev.map((r) => (r.id === hydrated.id ? hydrated : r)));
       setRejecting(false);
       setReason("");
       setResult(
@@ -489,14 +725,9 @@ export default function AdminTransferReviewTab() {
             ? "Đã phê duyệt bộ bằng chứng."
             : "Đã từ chối bộ bằng chứng và gửi lý do yêu cầu nộp lại.")
       );
+      void loadQueue(queueTab, pageIndex);
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Không thể xử lý duyệt hồ sơ. Vui lòng thử lại.";
-      if (outcome === "rejected") {
-        setRejectError(msg);
-      } else {
-        setActionError(msg);
-      }
+      handleConflictOrError(err, selected, outcome === "rejected" ? setRejectError : setActionError);
       throw err;
     } finally {
       setSubmitting(false);
@@ -517,8 +748,131 @@ export default function AdminTransferReviewTab() {
     });
   }
 
+  async function openReassignModal() {
+    if (!selected) return;
+    setReassignTargetUserId("");
+    setReassignReason("");
+    setReassignOpen(true);
+    if (staffOptions.length === 0) {
+      try {
+        const [consultants, admins] = await Promise.all([
+          userService.getAdminUsers({ role: UserRoleEnum.CONSULTANT, isActive: true, pageSize: 100 }),
+          userService.getAdminUsers({ role: UserRoleEnum.ADMIN, isActive: true, pageSize: 50 }),
+        ]);
+        const merged = [...consultants.items, ...admins.items];
+        const unique = Array.from(new Map(merged.map((u) => [u.id, u])).values());
+        setStaffOptions(unique);
+      } catch {
+        setStaffOptions([]);
+      }
+    }
+  }
+
+  async function submitReassign() {
+    if (!selected || !reassignTargetUserId || !reassignReason.trim() || submitting) return;
+    setSubmitting(true);
+    setActionError("");
+    try {
+      const nextState = await tradeService.reassignProofReview(selected.id, {
+        assigneeUserId: reassignTargetUserId,
+        reason: reassignReason.trim(),
+        expectedVersion: selected.version >= 1 ? selected.version : undefined,
+      });
+      const updated = applyStateToRow(selected, nextState);
+      setSelectedSnapshot(updated);
+      setReassignOpen(false);
+      message.success("Đã chuyển người phụ trách phiên duyệt bằng chứng.");
+      await hydrateProofDetail(updated);
+      void loadQueue(queueTab, pageIndex);
+    } catch (err) {
+      handleConflictOrError(err, selected, (msg) => {
+        setActionError(msg);
+        message.error(msg);
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function submitUnassign() {
+    if (!selected || !unassignReason.trim() || submitting) return;
+    setSubmitting(true);
+    setActionError("");
+    try {
+      const nextState = await tradeService.unassignProofReview(selected.id, {
+        reason: unassignReason.trim(),
+        expectedVersion: selected.version >= 1 ? selected.version : undefined,
+      });
+      const updated = applyStateToRow(selected, nextState);
+      setSelectedSnapshot(updated);
+      setUnassignOpen(false);
+      message.success("Đã mở khóa phiên về hàng đợi chung (UNASSIGNED).");
+      await hydrateProofDetail(updated);
+      void loadQueue(queueTab, pageIndex);
+    } catch (err) {
+      handleConflictOrError(err, selected, (msg) => {
+        setActionError(msg);
+        message.error(msg);
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function submitPriority() {
+    if (!selected || !priorityReason.trim() || submitting) return;
+    setSubmitting(true);
+    setActionError("");
+    try {
+      const nextState = await tradeService.setProofReviewPriority(selected.id, {
+        isPriority: !selected.isPriority,
+        reason: priorityReason.trim(),
+        expectedVersion: selected.version >= 1 ? selected.version : undefined,
+      });
+      const updated = applyStateToRow(selected, nextState);
+      setSelectedSnapshot(updated);
+      setPriorityOpen(false);
+      message.success(
+        updated.isPriority ? "Đã đánh dấu hồ sơ ưu tiên." : "Đã bỏ đánh dấu ưu tiên."
+      );
+      await hydrateProofDetail(updated);
+      void loadQueue(queueTab, pageIndex);
+    } catch (err) {
+      handleConflictOrError(err, selected, (msg) => {
+        setActionError(msg);
+        message.error(msg);
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   function renderViewerCanvas() {
     if (!selected) return null;
+    if (detailLoading && !images.length) {
+      return <Spin tip="Đang tải bộ bằng chứng..." />;
+    }
+    if (claimLockedMessage) {
+      return (
+        <div className={styles.imageFallback}>
+          <Lock size={28} aria-hidden />
+          <strong>Chưa mở khóa xem bằng chứng</strong>
+          <p className={styles.muted} style={{ maxWidth: 420, textAlign: "center" }}>
+            {claimLockedMessage}
+          </p>
+          {selected.capabilities.canClaim && (
+            <Button
+              type="primary"
+              loading={submitting}
+              icon={<UserCheck size={15} />}
+              onClick={() => void handleClaim(selected)}
+            >
+              Nhận duyệt (Claim) phiên này
+            </Button>
+          )}
+        </div>
+      );
+    }
     if (!images.length || !currentImage) {
       return <Empty description="Bộ hồ sơ không có hình ảnh đính kèm" />;
     }
@@ -571,16 +925,23 @@ export default function AdminTransferReviewTab() {
         (selected.hasApprovedSeller && selected.hasApprovedBuyer))
   );
 
+  // Consultant bắt buộc có capabilities.canReview; Admin có thể duyệt trực tiếp (1A) nếu chưa ai giữ
+  const canPerformDecision = Boolean(
+    selected &&
+      selected.status === "pending" &&
+      (selected.capabilities.canReview || (isAdmin && !selected.assignedToUserId))
+  );
+
   return (
     <div className={styles.page}>
       {loadError && (
         <Alert
           type="error"
           showIcon
-          title="Lỗi tải dữ liệu kiểm duyệt"
+          title="Lỗi tải hàng đợi kiểm duyệt"
           description={loadError}
           action={
-            <Button size="small" onClick={() => void loadData(status !== "pending")}>
+            <Button size="small" onClick={() => void loadQueue(queueTab, pageIndex)}>
               Thử lại
             </Button>
           }
@@ -589,21 +950,40 @@ export default function AdminTransferReviewTab() {
 
       <div className={styles.viewbar}>
         <div className={styles.viewbarLeft}>
-          {view === "inbox" ? (
+          {view === "inbox" && (
             <Button type="text" icon={<ArrowLeft size={16} />} onClick={back}>
               Về danh sách
             </Button>
-          ) : (
-            <span className={styles.muted}>Mỗi dòng là một lượt nộp bằng chứng chuyển nhượng SIM</span>
           )}
-          <span className={styles.pendingBadge}>{pendingCount} hồ sơ chờ duyệt</span>
+          <Segmented<TransferProofQueueView>
+            aria-label="Hàng đợi kiểm duyệt"
+            value={queueTab}
+            options={QUEUE_TAB_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label: (
+                <span>
+                  {opt.label}{" "}
+                  <Badge
+                    count={tabCounts[opt.value]}
+                    showZero
+                    size="small"
+                    color={opt.value === "OVERDUE" ? "#a91838" : opt.value === "MINE" ? "#001743" : "#4c5fd5"}
+                  />
+                </span>
+              ),
+            }))}
+            onChange={(nextTab) => {
+              setQueueTab(nextTab);
+              setPageIndex(1);
+            }}
+          />
         </div>
 
         <div className={styles.viewbarRight}>
           <Button
             icon={<RefreshCw size={14} />}
-            loading={loading || loadingArchive}
-            onClick={() => void loadData(status !== "pending" || archiveLoaded)}
+            loading={loading}
+            onClick={() => void loadQueue(queueTab, pageIndex)}
           >
             Làm mới
           </Button>
@@ -642,53 +1022,24 @@ export default function AdminTransferReviewTab() {
             { value: "buyer", label: "Bên mua" },
           ]}
         />
-        <Select
-          aria-label="Trạng thái"
-          value={status}
-          onChange={setStatus}
-          options={[
-            { value: "all", label: "Mọi trạng thái" },
-            ...Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
-          ]}
-        />
-        <Select
-          aria-label="Ngày nộp"
-          value={period}
-          onChange={setPeriod}
-          options={[
-            { value: "all", label: "Mọi thời gian" },
-            { value: "today", label: "Hôm nay" },
-            { value: "7d", label: "7 ngày qua" },
-            { value: "30d", label: "30 ngày qua" },
-          ]}
-        />
-        <Select
-          aria-label="Thứ tự hồ sơ"
-          value={sort}
-          onChange={setSort}
-          options={[
-            { value: "oldest", label: "Cũ nhất trước" },
-            { value: "newest", label: "Mới nhất trước" },
-          ]}
-        />
       </div>
 
       {view === "table" ? (
         <Table<ReviewRow>
           rowKey="id"
-          loading={loading || loadingArchive}
+          loading={loading}
           dataSource={filtered}
-          scroll={{ x: 980 }}
-          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 1060 }}
+          pagination={{
+            current: pageIndex,
+            pageSize,
+            total: totalCount,
+            onChange: (nextPage) => setPageIndex(nextPage),
+            hideOnSinglePage: true,
+          }}
           locale={{
             emptyText: (
-              <Empty
-                description={
-                  status === "pending"
-                    ? "Không có hồ sơ bằng chứng nào đang chờ duyệt"
-                    : "Không có hồ sơ phù hợp bộ lọc"
-                }
-              />
+              <Empty description="Không có hồ sơ bằng chứng nào trong hàng đợi này" />
             ),
           }}
           columns={[
@@ -696,7 +1047,11 @@ export default function AdminTransferReviewTab() {
               title: "Hồ sơ",
               render: (_, row) => (
                 <>
-                  <strong>{formatPhone(row.sim)}</strong>
+                  <Space size={6}>
+                    <strong>{formatPhone(row.sim)}</strong>
+                    {row.isPriority && <Tag color="red">Ưu tiên</Tag>}
+                    {row.isOverdue && <Tag color="volcano">Quá hạn</Tag>}
+                  </Space>
                   <div className={styles.muted}>
                     {row.tradeCode}
                     {row.auctionCode ? ` · ${row.auctionCode}` : ""}
@@ -716,11 +1071,24 @@ export default function AdminTransferReviewTab() {
               ),
             },
             {
+              title: "Phụ trách phiên",
+              render: (_, row) =>
+                row.assignedToDisplayName ? (
+                  <>
+                    <span>{row.assignedToDisplayName}</span>
+                    {row.reviewDueAt && (
+                      <div className={styles.muted}>Hạn SLA: {dateLabel(row.reviewDueAt)}</div>
+                    )}
+                  </>
+                ) : (
+                  <span className={styles.muted}>Chưa nhận xử lý</span>
+                ),
+            },
+            {
               title: "Bằng chứng",
               render: (_, row) => (
                 <>
-                  {row.images.length} ảnh · Lần {row.attempt}
-                  {row.attempt > 1 && <div className={styles.resubmitted}>Đã bổ sung</div>}
+                  {row.imageCount} ảnh · v{row.version}
                 </>
               ),
             },
@@ -739,17 +1107,30 @@ export default function AdminTransferReviewTab() {
             },
             {
               title: "Thao tác",
-              width: 88,
-              align: "center",
+              width: 170,
+              align: "right",
               render: (_, row) => (
-                <Tooltip title="Mở hồ sơ">
-                  <Button
-                    type="text"
-                    aria-label={`Mở ${row.tradeCode}`}
-                    icon={<Eye size={18} />}
-                    onClick={() => open(row)}
-                  />
-                </Tooltip>
+                <Space size={4}>
+                  {row.capabilities.canClaim && (
+                    <Button
+                      type="primary"
+                      size="small"
+                      loading={submitting && selectedId === row.id}
+                      icon={<UserCheck size={14} />}
+                      onClick={() => void handleClaim(row)}
+                    >
+                      Nhận duyệt
+                    </Button>
+                  )}
+                  <Tooltip title="Mở hồ sơ">
+                    <Button
+                      type="text"
+                      aria-label={`Mở ${row.tradeCode}`}
+                      icon={<Eye size={18} />}
+                      onClick={() => open(row)}
+                    />
+                  </Tooltip>
+                </Space>
               ),
             },
           ]}
@@ -758,10 +1139,10 @@ export default function AdminTransferReviewTab() {
         <div className={styles.workbench}>
           <aside className={styles.queue} aria-label="Hàng đợi kiểm duyệt">
             <div className={styles.queueHeading}>
-              Hàng đợi theo bộ lọc ({queueRows.length})
+              Hàng đợi ({queueRows.length})
               {selected && !filtered.some((row) => row.id === selected.id) && (
                 <p className={styles.muted}>
-                  Giữ hồ sơ đang mở để bạn xem lại kết quả. Hồ sơ này nằm ngoài bộ lọc hiện tại.
+                  Giữ hồ sơ đang mở để bạn xem lại kết quả.
                 </p>
               )}
             </div>
@@ -782,8 +1163,8 @@ export default function AdminTransferReviewTab() {
                     <strong>{formatPhone(row.sim)}</strong>
                     <span>{row.tradeCode}</span>
                     <span>
-                      {partyLabel(row)} · {row.images.length} ảnh
-                      {row.attempt > 1 ? " · Đã bổ sung" : ""}
+                      {partyLabel(row)} · {row.imageCount} ảnh
+                      {row.isPriority ? " · Ưu tiên" : ""}
                     </span>
                     <div>
                       <StatusTag status={row.status} />
@@ -805,7 +1186,9 @@ export default function AdminTransferReviewTab() {
                     <strong>{selected.tradeCode}</strong>{" "}
                     <span className={styles.muted}>· {formatPhone(selected.sim)}</span>
                   </div>
-                  <span className={styles.muted}>Lượt nộp {selected.attempt}</span>
+                  <span className={styles.muted}>
+                    Lượt nộp {selected.attempt} · v{selected.version}
+                  </span>
                 </div>
 
                 <div className={styles.tools}>
@@ -889,7 +1272,11 @@ export default function AdminTransferReviewTab() {
                 <div className={styles.contextBody}>
                   <div className={styles.contextHeading}>
                     <h3>Thông tin đối chiếu</h3>
-                    <StatusTag status={selected.status} />
+                    <Space size={4}>
+                      {selected.isPriority && <Tag color="red">Ưu tiên</Tag>}
+                      {selected.isOverdue && <Tag color="volcano">Quá hạn</Tag>}
+                      <StatusTag status={selected.status} />
+                    </Space>
                   </div>
                   <dl>
                     <dt>Số SIM</dt>
@@ -909,12 +1296,16 @@ export default function AdminTransferReviewTab() {
                         <div className={styles.muted}>Ký quỹ: {formatVND(selected.escrowAmount)}</div>
                       )}
                     </dd>
+                    <dt>Người phụ trách</dt>
+                    <dd>
+                      {selected.assignedToDisplayName || "Chưa nhận xử lý"}
+                      {selected.reviewDueAt && (
+                        <div className={styles.muted}>Hạn SLA: {dateLabel(selected.reviewDueAt)}</div>
+                      )}
+                    </dd>
                     <dt>Người nộp</dt>
                     <dd>
                       {selected.name} · {partyLabel(selected)}
-                      <div className={styles.muted}>
-                        Bán: {selected.sellerName} · Mua: {selected.buyerName}
-                      </div>
                     </dd>
                     <dt>Thời điểm nộp</dt>
                     <dd>{dateLabel(selected.submitted)}</dd>
@@ -927,6 +1318,49 @@ export default function AdminTransferReviewTab() {
                       </>
                     )}
                   </dl>
+
+                  {(selected.capabilities.canReassign ||
+                    selected.capabilities.canUnassign ||
+                    selected.capabilities.canSetPriority) && (
+                    <Space wrap size={6} style={{ marginBottom: 14 }}>
+                      {selected.capabilities.canReassign && (
+                        <Button
+                          size="small"
+                          icon={<UserCog size={13} />}
+                          disabled={submitting}
+                          onClick={() => void openReassignModal()}
+                        >
+                          Chuyển người xử lý
+                        </Button>
+                      )}
+                      {selected.capabilities.canUnassign && (
+                        <Button
+                          size="small"
+                          icon={<Unlock size={13} />}
+                          disabled={submitting}
+                          onClick={() => {
+                            setUnassignReason("");
+                            setUnassignOpen(true);
+                          }}
+                        >
+                          Mở khóa
+                        </Button>
+                      )}
+                      {selected.capabilities.canSetPriority && (
+                        <Button
+                          size="small"
+                          icon={<Flag size={13} />}
+                          disabled={submitting}
+                          onClick={() => {
+                            setPriorityReason("");
+                            setPriorityOpen(true);
+                          }}
+                        >
+                          {selected.isPriority ? "Bỏ ưu tiên" : "Đánh dấu ưu tiên"}
+                        </Button>
+                      )}
+                    </Space>
+                  )}
 
                   <h3>Tiến trình chuyển nhượng</h3>
                   <ol className={styles.stages}>
@@ -960,51 +1394,76 @@ export default function AdminTransferReviewTab() {
                     </li>
                   </ol>
 
-                  <h3>Lịch sử lượt nộp</h3>
-                  <Timeline
-                    items={selected.partyHistory.flatMap((entry) => {
-                      const items = [
-                        {
-                          key: `${entry.id}-submit`,
+                  {selected.partyHistory.length > 0 && (
+                    <>
+                      <h3>Lịch sử lượt nộp</h3>
+                      <Timeline
+                        items={selected.partyHistory.flatMap((entry) => {
+                          const items = [
+                            {
+                              key: `${entry.id}-submit`,
+                              content: (
+                                <>
+                                  <strong>Đã nộp bộ hồ sơ · Lần {entry.attempt}</strong>
+                                  <p>
+                                    {dateLabel(entry.createdDate)} · {entry.imageCount} ảnh
+                                  </p>
+                                </>
+                              ),
+                            },
+                          ];
+
+                          if (entry.status === "rejected") {
+                            items.push({
+                              key: `${entry.id}-rejected`,
+                              content: (
+                                <>
+                                  <strong>Đã từ chối</strong>
+                                  <p>
+                                    {entry.verifiedAt ? `${dateLabel(entry.verifiedAt)} · ` : ""}
+                                    {entry.rejectionReason || "Không đạt yêu cầu"}
+                                  </p>
+                                </>
+                              ),
+                            });
+                          } else if (entry.status === "approved") {
+                            items.push({
+                              key: `${entry.id}-approved`,
+                              content: (
+                                <>
+                                  <strong>Đã duyệt</strong>
+                                  {entry.verifiedAt && <p>{dateLabel(entry.verifiedAt)}</p>}
+                                </>
+                              ),
+                            });
+                          }
+
+                          return items;
+                        })}
+                      />
+                    </>
+                  )}
+
+                  {selectedEvents.length > 0 && (
+                    <>
+                      <h3>Nhật ký kiểm toán</h3>
+                      <Timeline
+                        items={selectedEvents.slice(0, 8).map((ev) => ({
+                          key: ev.id,
                           content: (
                             <>
-                              <strong>Đã nộp bộ hồ sơ · Lần {entry.attempt}</strong>
+                              <strong>{ev.action}</strong>{" "}
+                              <span className={styles.muted}>· {ev.actorDisplayName}</span>
                               <p>
-                                {dateLabel(entry.createdDate)} · {entry.imageCount} ảnh
+                                {dateLabel(ev.occurredAtUtc)}
+                                {ev.reason ? ` — ${ev.reason}` : ""}
                               </p>
                             </>
                           ),
-                        },
-                      ];
-
-                      if (entry.status === "rejected") {
-                        items.push({
-                          key: `${entry.id}-rejected`,
-                          content: (
-                            <>
-                              <strong>Đã từ chối</strong>
-                              <p>
-                                {entry.verifiedAt ? `${dateLabel(entry.verifiedAt)} · ` : ""}
-                                {entry.rejectionReason || "Không đạt yêu cầu"}
-                              </p>
-                            </>
-                          ),
-                        });
-                      } else if (entry.status === "approved") {
-                        items.push({
-                          key: `${entry.id}-approved`,
-                          content: (
-                            <>
-                              <strong>Đã duyệt</strong>
-                              {entry.verifiedAt && <p>{dateLabel(entry.verifiedAt)}</p>}
-                            </>
-                          ),
-                        });
-                      }
-
-                      return items;
-                    })}
-                  />
+                        }))}
+                      />
+                    </>
+                  )}
                 </div>
 
                 <div className={styles.actions} aria-live="polite">
@@ -1025,40 +1484,66 @@ export default function AdminTransferReviewTab() {
                     </>
                   ) : selected.status === "pending" ? (
                     <>
-                      {selected.party === "buyer" && !selected.hasApprovedSeller ? (
-                        <Alert
-                          type="warning"
-                          showIcon
-                          title="Cần phê duyệt hồ sơ bên bán trước khi duyệt bên mua."
-                        />
-                      ) : (
-                        selected.party === "buyer" && (
-                          <p className={styles.muted}>
-                            Duyệt hồ sơ này sẽ hoàn tất chuyển nhượng, niêm phong biên bản thanh lý
-                            và giải ngân ký quỹ.
-                          </p>
-                        )
-                      )}
-                      <div className={styles.decisionButtons}>
-                        <Button
-                          disabled={submitting}
-                          onClick={() => {
-                            setReason("");
-                            setRejectError("");
-                            setRejecting(true);
-                          }}
-                        >
-                          Từ chối
-                        </Button>
+                      {selected.capabilities.canClaim && (
                         <Button
                           type="primary"
+                          block
                           loading={submitting}
-                          disabled={selected.party === "buyer" && !selected.hasApprovedSeller}
-                          onClick={approve}
+                          icon={<UserCheck size={15} />}
+                          onClick={() => void handleClaim(selected)}
                         >
-                          Phê duyệt
+                          Nhận duyệt (Claim) phiên này
                         </Button>
-                      </div>
+                      )}
+
+                      {canPerformDecision ? (
+                        <>
+                          {selected.party === "buyer" && !selected.hasApprovedSeller ? (
+                            <Alert
+                              type="warning"
+                              showIcon
+                              title="Cần phê duyệt hồ sơ bên bán trước khi duyệt bên mua."
+                            />
+                          ) : (
+                            selected.party === "buyer" && (
+                              <p className={styles.muted}>
+                                Duyệt hồ sơ này sẽ hoàn tất chuyển nhượng, niêm phong biên bản thanh lý
+                                và giải ngân ký quỹ.
+                              </p>
+                            )
+                          )}
+                          <div className={styles.decisionButtons}>
+                            <Button
+                              disabled={submitting}
+                              onClick={() => {
+                                setReason("");
+                                setRejectError("");
+                                setRejecting(true);
+                              }}
+                            >
+                              Từ chối
+                            </Button>
+                            <Button
+                              type="primary"
+                              loading={submitting}
+                              disabled={selected.party === "buyer" && !selected.hasApprovedSeller}
+                              onClick={approve}
+                            >
+                              Phê duyệt
+                            </Button>
+                          </div>
+                        </>
+                      ) : !selected.capabilities.canClaim ? (
+                        <Alert
+                          type="info"
+                          showIcon
+                          title={
+                            selected.assignedToDisplayName
+                              ? `Hồ sơ đang được phụ trách bởi ${selected.assignedToDisplayName}.`
+                              : "Bạn không có quyền duyệt hồ sơ này."
+                          }
+                        />
+                      ) : null}
                     </>
                   ) : (
                     <>
@@ -1081,6 +1566,7 @@ export default function AdminTransferReviewTab() {
         </div>
       )}
 
+      {/* Modal Từ chối bộ hồ sơ */}
       <Modal
         title="Từ chối bộ hồ sơ"
         open={rejecting}
@@ -1088,19 +1574,19 @@ export default function AdminTransferReviewTab() {
         okText="Gửi lý do từ chối"
         cancelText="Quay lại"
         confirmLoading={submitting}
-        okButtonProps={{ disabled: !reason.trim() }}
+        okButtonProps={{ disabled: !reason.trim() || reason.trim().length > 500 }}
         onOk={() => submitDecision("rejected", reason)}
       >
         <p className={styles.modalCopy}>
-          Nêu rõ giấy tờ hoặc nội dung cần bổ sung. Lý do sẽ được gửi thông báo và hiển thị cho người
-          nộp để tải lại hồ sơ.
+          Nêu rõ giấy tờ hoặc nội dung cần bổ sung (1–500 ký tự). Lý do sẽ được gửi thông báo và
+          hiển thị cho người nộp để tải lại hồ sơ.
         </p>
         {rejectError && <Alert className="mb-3" type="error" showIcon title={rejectError} />}
         <Input.TextArea
           aria-label="Lý do từ chối"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          maxLength={1000}
+          maxLength={500}
           showCount
           disabled={submitting}
           placeholder="Ví dụ: Ảnh biên nhận chưa rõ số thuê bao. Vui lòng chụp lại trang này."
@@ -1108,6 +1594,91 @@ export default function AdminTransferReviewTab() {
         />
       </Modal>
 
+      {/* Modal Chuyển người xử lý (Admin Reassign) */}
+      <Modal
+        title="Chuyển người phụ trách phiên duyệt"
+        open={reassignOpen}
+        onCancel={() => !submitting && setReassignOpen(false)}
+        okText="Xác nhận chuyển"
+        cancelText="Hủy"
+        confirmLoading={submitting}
+        okButtonProps={{ disabled: !reassignTargetUserId || !reassignReason.trim() }}
+        onOk={() => void submitReassign()}
+      >
+        <p className={styles.modalCopy}>
+          Toàn bộ phiên đấu giá và các hồ sơ đang chờ duyệt sẽ được chuyển sang nhân viên được chọn.
+          Nhân viên cũ sẽ mất quyền truy cập ngay lập tức.
+        </p>
+        <Space direction="vertical" style={{ width: "100%" }} size={12}>
+          <Select
+            placeholder="Chọn nhân viên tiếp nhận"
+            value={reassignTargetUserId || undefined}
+            onChange={setReassignTargetUserId}
+            showSearch
+            optionFilterProp="label"
+            options={staffOptions.map((u) => ({
+              value: u.id,
+              label: `${u.fullName || u.userName} (${u.userName})`,
+            }))}
+          />
+          <Input.TextArea
+            value={reassignReason}
+            onChange={(e) => setReassignReason(e.target.value)}
+            maxLength={500}
+            showCount
+            rows={3}
+            placeholder="Nhập lý do chuyển người xử lý (bắt buộc)"
+          />
+        </Space>
+      </Modal>
+
+      {/* Modal Mở khóa về hàng đợi chung (Admin Unassign) */}
+      <Modal
+        title="Mở khóa phiên về hàng đợi chung"
+        open={unassignOpen}
+        onCancel={() => !submitting && setUnassignOpen(false)}
+        okText="Xác nhận mở khóa"
+        cancelText="Hủy"
+        confirmLoading={submitting}
+        okButtonProps={{ disabled: !unassignReason.trim() }}
+        onOk={() => void submitUnassign()}
+      >
+        <p className={styles.modalCopy}>
+          Phiên đấu giá sẽ được đưa về tab Chờ nhận xử lý (UNASSIGNED) để nhân viên khác có thể
+          nhận duyệt.
+        </p>
+        <Input.TextArea
+          value={unassignReason}
+          onChange={(e) => setUnassignReason(e.target.value)}
+          maxLength={500}
+          showCount
+          rows={3}
+          placeholder="Nhập lý do mở khóa (bắt buộc)"
+        />
+      </Modal>
+
+      {/* Modal Đánh dấu ưu tiên (Admin Priority) */}
+      <Modal
+        title={selected?.isPriority ? "Bỏ đánh dấu ưu tiên" : "Đánh dấu hồ sơ ưu tiên"}
+        open={priorityOpen}
+        onCancel={() => !submitting && setPriorityOpen(false)}
+        okText="Xác nhận"
+        cancelText="Hủy"
+        confirmLoading={submitting}
+        okButtonProps={{ disabled: !priorityReason.trim() }}
+        onOk={() => void submitPriority()}
+      >
+        <Input.TextArea
+          value={priorityReason}
+          onChange={(e) => setPriorityReason(e.target.value)}
+          maxLength={500}
+          showCount
+          rows={3}
+          placeholder="Nhập lý do thay đổi mức ưu tiên (bắt buộc)"
+        />
+      </Modal>
+
+      {/* Modal Xem toàn màn hình */}
       <Modal
         title={`Ảnh ${images.length ? imageIndex + 1 : 0} / ${images.length} · ${selected?.tradeCode ?? ""}`}
         width="95vw"

@@ -441,7 +441,12 @@ export default function CreateAuctionWizardModal({
 
   // 3. Tính toán tiền cọc cam kết bán từ máy chủ
   const fetchSellerDeposit = useCallback(async (price: number) => {
-    if (price <= 0) {
+    if (price < 0) {
+      setSellerDepositCalc(null);
+      setSellerDepositError("Giá khởi điểm không được là số âm.");
+      return;
+    }
+    if (price === 0) {
       setSellerDepositCalc(null);
       setSellerDepositError(null);
       return;
