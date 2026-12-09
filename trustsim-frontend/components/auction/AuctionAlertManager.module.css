@@ -152,9 +152,11 @@
 .dialog {
   width: 100%;
   max-width: 940px;
-  max-height: min(760px, calc(100dvh - 40px));
+  height: min(760px, calc(100dvh - 40px));
+  max-height: calc(100dvh - 40px);
   display: grid;
   grid-template-columns: minmax(320px, 0.92fr) minmax(0, 1.25fr);
+  grid-template-rows: minmax(0, 1fr);
   border-radius: var(--radius-modal);
   overflow: hidden;
   background: var(--surface);
@@ -365,7 +367,9 @@
 
 .savedScroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px 24px 16px;
   display: flex;
   flex-direction: column;
@@ -703,7 +707,9 @@
 
 .paneScroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 20px 28px 24px;
   display: flex;
   flex-direction: column;
@@ -1154,17 +1160,35 @@
 }
 
 .segOption {
-  min-height: 42px;
+  min-height: 46px;
+  min-width: 0;
   padding: 6px 8px;
   border: 0;
   border-radius: 10px;
   background: transparent;
   color: var(--copy);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  text-align: center;
+  white-space: normal;
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.segOptionTitle {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.segOptionSub {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--muted);
 }
 
 .segOption:hover:not(:disabled) {
@@ -1180,6 +1204,10 @@
   background: var(--surface);
   color: var(--navy);
   box-shadow: var(--shadow-pill);
+}
+
+.segOption[aria-checked="true"] .segOptionSub {
+  color: var(--copy);
 }
 
 .pricePair {
@@ -1395,8 +1423,14 @@
 
   .dialog {
     grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: calc(100dvh - 20px);
     max-height: calc(100dvh - 20px);
     border-radius: 20px;
+  }
+
+  .dialog[data-mobile-tab="list"] {
+    grid-template-rows: minmax(0, 1fr);
   }
 
   .railCloseMobile {
