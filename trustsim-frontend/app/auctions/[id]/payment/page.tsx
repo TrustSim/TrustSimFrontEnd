@@ -1,10 +1,9 @@
-/* Hallmark · genre: modern-minimal · style: High-Trust Financial Settlement & Checkout Terminal · role: auction-settlement-payment */
 "use client";
 
 import React, { useState, useEffect, use, useMemo, useCallback } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import Navbar from "@/components/layout/Navbar";
+import Footer from "@/components/layout/Footer";
 import {
   auctionService,
   AuctionDto,
@@ -12,107 +11,35 @@ import {
   PendingSettlementDto,
 } from "@/services/auctionService";
 import { walletService } from "@/services/walletService";
-import { authService } from "@/services/authService";
 import { tradeService } from "@/services/tradeService";
 import type { TradeTransactionDto } from "@/types/trade";
 import { WalletDto } from "@/types/wallet";
-import { formatPhoneNumber, getCarrierColor } from "@/services/simService";
+import { formatPhoneNumber } from "@/services/simService";
 import { ToastContainer, ToastMessage } from "@/components/ui/Toast";
 import { DepositModal } from "@/components/wallet/DepositModal";
-import {
-  ArrowLeft,
-  Award,
-  Trophy,
-  Clock,
-  ShieldCheck,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
-  HelpCircle,
-  RefreshCw,
-  Wallet,
-  ExternalLink,
-  Info,
-  Lock,
-  ArrowRight,
-  Sparkles,
-  Check,
-  CreditCard,
-  FileCheck2,
-  FileText,
-} from "lucide-react";
-
-/* ─── Realistic Microchip Gold Sim Component ───────────────────────────── */
-function SimMicrochip() {
-  return (
-    <svg
-      width="36"
-      height="28"
-      viewBox="0 0 48 38"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className="shrink-0"
-    >
-      <defs>
-        <linearGradient
-          id="chipBorderPayment"
-          x1="0"
-          y1="0"
-          x2="48"
-          y2="38"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#FDE68A" />
-          <stop offset="45%" stopColor="#D97706" />
-          <stop offset="100%" stopColor="#78350F" />
-        </linearGradient>
-        <linearGradient
-          id="chipBgPayment"
-          x1="0"
-          y1="0"
-          x2="48"
-          y2="38"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#B45309" />
-          <stop offset="50%" stopColor="#78350F" />
-          <stop offset="100%" stopColor="#451A03" />
-        </linearGradient>
-        <linearGradient id="padGradPayment" x1="0" y1="0" x2="0" y2="100%">
-          <stop offset="0%" stopColor="#FEF08A" />
-          <stop offset="35%" stopColor="#FBBF24" />
-          <stop offset="100%" stopColor="#D97706" />
-        </linearGradient>
-      </defs>
-      <rect
-        x="0.75"
-        y="0.75"
-        width="46.5"
-        height="36.5"
-        rx="5.5"
-        fill="url(#chipBgPayment)"
-        stroke="url(#chipBorderPayment)"
-        strokeWidth="1.5"
-      />
-      <rect x="4.5" y="4.5" width="10" height="7.5" rx="2" fill="url(#padGradPayment)" />
-      <rect x="19" y="4.5" width="10" height="7.5" rx="2" fill="url(#padGradPayment)" />
-      <rect x="33.5" y="4.5" width="10" height="7.5" rx="2" fill="url(#padGradPayment)" />
-      <rect x="4.5" y="15" width="10" height="8" rx="2" fill="url(#padGradPayment)" />
-      <rect x="18" y="15" width="12" height="8" rx="4" fill="url(#padGradPayment)" />
-      <rect x="33.5" y="15" width="10" height="8" rx="2" fill="url(#padGradPayment)" />
-      <rect x="4.5" y="26" width="10" height="7.5" rx="2" fill="url(#padGradPayment)" />
-      <rect x="19" y="26" width="10" height="7.5" rx="2" fill="url(#padGradPayment)" />
-      <rect x="33.5" y="26" width="10" height="7.5" rx="2" fill="url(#padGradPayment)" />
-    </svg>
-  );
-}
+import { RefreshCw, ArrowRight, X } from "lucide-react";
+import styles from "@/components/disputes/SoftCloudDetail.module.css";
 
 function formatVND(val?: number | null): string {
   if (val === undefined || val === null || isNaN(val)) return "0 ₫";
   return new Intl.NumberFormat("vi-VN", {
     style: "currency",
     currency: "VND",
+    maximumFractionDigits: 0,
   }).format(val);
+}
+
+function formatDeadline(value?: string | null): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleString("vi-VN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
 }
 
 export default function AuctionPaymentTerminalPage({
@@ -121,22 +48,21 @@ export default function AuctionPaymentTerminalPage({
   params: Promise<{ id: string }> | { id: string };
 }) {
   const resolvedParams =
-    typeof (params as any)?.then === "function"
+    typeof (params as { then?: unknown })?.then === "function"
       ? use(params as Promise<{ id: string }>)
       : (params as { id: string });
   const auctionId = resolvedParams.id;
-  const router = useRouter();
 
-  // ─── Data States ───────────────────────────────────────────────────────────
   const [auction, setAuction] = useState<AuctionDto | null>(null);
   const [wallet, setWallet] = useState<WalletDto | null>(null);
-  const [settlement, setSettlement] = useState<PendingSettlementDto | null>(null);
+  const [settlement, setSettlement] = useState<PendingSettlementDto | null>(
+    null
+  );
   const [trade, setTrade] = useState<TradeTransactionDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  // ─── Action & Modal States ─────────────────────────────────────────────────
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [depositModalOpen, setDepositModalOpen] = useState(false);
   const [depositInitialAmount, setDepositInitialAmount] = useState(0);
@@ -154,7 +80,6 @@ export default function AuctionPaymentTerminalPage({
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // ─── Fetch Data ────────────────────────────────────────────────────────────
   const fetchData = useCallback(
     async (isManualRefresh = false) => {
       if (isManualRefresh) setRefreshing(true);
@@ -163,27 +88,35 @@ export default function AuctionPaymentTerminalPage({
       try {
         const [auctionData, walletData, myTrades] = await Promise.all([
           auctionService.getAuctionById(auctionId),
-          walletService.getMyWallet({ includeDemoDeposits: false }).catch(() => null),
+          walletService
+            .getMyWallet({ includeDemoDeposits: false })
+            .catch(() => null),
           tradeService.getMyTrades({ pageSize: 50 }).catch(() => null),
         ]);
 
         setAuction(auctionData);
         setWallet(walletData);
-        setTrade(myTrades?.items?.find((t) => t.auctionId === auctionId) ?? null);
+        setTrade(
+          myTrades?.items?.find((t) => t.auctionId === auctionId) ?? null
+        );
 
-        const settlements = await auctionService.getPendingSettlements({ keyword: auctionData.auctionCode, pageSize: 20 });
+        const settlements = await auctionService.getPendingSettlements({
+          keyword: auctionData.auctionCode,
+          pageSize: 20,
+        });
         const matched = settlements.items.find(
           (s: PendingSettlementDto) => s.auctionId === auctionId
         );
-        // Luôn cập nhật settlement thành matched hoặc null để xóa state cũ khi đã quyết toán
         setSettlement(matched ?? null);
-
-      } catch (err: any) {
+      } catch (err: unknown) {
         setSettlement(null);
         addToast({
           type: "error",
           title: "Tải dữ liệu thất bại",
-          message: err.message || "Không thể tải thông tin thanh toán quyết toán.",
+          message:
+            err instanceof Error && err.message
+              ? err.message
+              : "Không thể tải thông tin thanh toán quyết toán.",
         });
       } finally {
         setLoading(false);
@@ -194,67 +127,58 @@ export default function AuctionPaymentTerminalPage({
   );
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, [fetchData]);
-
-  // ─── Financial Calculations ────────────────────────────────────────────────
-  const currentUser = authService.getUser();
-  const currentUserId = currentUser?.userId || (currentUser as any)?.id;
-  const isAuthor = Boolean(auction && currentUserId && auction.authorId === currentUserId);
 
   const result: AuctionResultDto | undefined = auction?.result;
 
-  // Quyết định xem giao dịch đã được thanh toán / quyết toán hay chưa
   const isAlreadyPaid = Boolean(
     paymentSuccess ||
-    result?.auctionResultStatus === "CONFIRMED" ||
-    result?.auctionResultStatus === "SETTLED" ||
-    result?.auctionResultStatus === 2 ||
-    result?.auctionResultStatus === 4 ||
-    Boolean(result?.settledAt) ||
-    Boolean(trade)
+      result?.auctionResultStatus === "CONFIRMED" ||
+      result?.auctionResultStatus === "SETTLED" ||
+      result?.auctionResultStatus === 2 ||
+      result?.auctionResultStatus === 4 ||
+      Boolean(result?.settledAt) ||
+      Boolean(trade)
   );
 
-  // Quyết định vai trò: Winner vs Runner-up
   const isRunnerUp = settlement
     ? settlement.role === "RUNNER_UP"
     : result?.winType === "RUNNER_UP_TAKEOVER" || result?.winType === 1;
 
-  // Giá mua áp dụng
   const purchasePrice = useMemo(() => {
     if (trade?.escrowAmount) return trade.escrowAmount;
     if (settlement?.finalPrice) return settlement.finalPrice;
-    if (isRunnerUp && result?.runnerUpFinalPrice) return result.runnerUpFinalPrice;
+    if (isRunnerUp && result?.runnerUpFinalPrice)
+      return result.runnerUpFinalPrice;
     return result?.finalPrice || auction?.currentPrice || 0;
   }, [trade, settlement, isRunnerUp, result, auction]);
 
-  // Tiền cọc đã cấn trừ
   const depositLocked = useMemo(() => {
-    if (isAlreadyPaid) {
-      return 0;
-    }
+    if (isAlreadyPaid) return 0;
     return settlement?.depositLocked ?? 0;
   }, [settlement, isAlreadyPaid]);
 
-  // Số tiền còn lại phải thanh toán
   const remainingPaymentRequired = useMemo(() => {
     if (isAlreadyPaid) return 0;
     return settlement?.remainingPaymentRequired ?? 0;
   }, [settlement, isAlreadyPaid]);
 
-  // Số dư ví khả dụng
-  const availableBalance = settlement?.availableBalance ?? wallet?.availableBalance ?? 0;
+  const availableBalance =
+    settlement?.availableBalance ?? wallet?.availableBalance ?? 0;
 
-  // Số tiền còn thiếu trong ví
   const deficitAmount = useMemo(() => {
     if (isAlreadyPaid) return 0;
     return settlement?.deficitAmount ?? 0;
   }, [settlement, isAlreadyPaid]);
 
-  const hasPaymentAction = settlement?.role === "WINNER" || settlement?.role === "RUNNER_UP";
+  const hasPaymentAction =
+    settlement?.role === "WINNER" || settlement?.role === "RUNNER_UP";
   const canPay = hasPaymentAction && deficitAmount === 0;
+  const isRunnerUpOffer =
+    isRunnerUp && settlement?.actionRequired === "RESPOND_RUNNER_UP_OFFER";
+  const balanceAfterPay = availableBalance - remainingPaymentRequired;
 
-  // ─── Deadline Countdown ────────────────────────────────────────────────────
   const deadlineDateStr =
     settlement?.deadline ||
     result?.paymentDeadline ||
@@ -283,14 +207,15 @@ export default function AuctionPaymentTerminalPage({
     const hours = Math.floor(remainingSeconds / 3600);
     const minutes = Math.floor((remainingSeconds % 3600) / 60);
     const secs = remainingSeconds % 60;
-    return `${hours.toString().padStart(2, "0")}h ${minutes
+    return `Còn ${hours.toString().padStart(2, "0")}h ${minutes
       .toString()
       .padStart(2, "0")}m ${secs.toString().padStart(2, "0")}s`;
   }, [remainingSeconds, isAlreadyPaid]);
 
-  const isExpired = remainingSeconds !== null && remainingSeconds <= 0 && !isAlreadyPaid;
+  const isExpired =
+    remainingSeconds !== null && remainingSeconds <= 0 && !isAlreadyPaid;
+  const deadlineLabel = formatDeadline(deadlineDateStr);
 
-  // ─── Handle Confirm Payment (Winner) ───────────────────────────────────────
   const handleConfirmPayment = async () => {
     if (!auction) return;
     if (!canPay) {
@@ -305,49 +230,58 @@ export default function AuctionPaymentTerminalPage({
       setPaymentSuccess(true);
       addToast({
         type: "success",
-        title: "Thanh toán thành công! 🎉",
-        message: `Đã nạp ${formatVND(
+        title: "Thanh toán ký quỹ thành công",
+        message: `Đã chuyển ${formatVND(
           remainingPaymentRequired
-        )} vào quỹ bảo chứng ký quỹ. Hợp đồng chuyển nhượng số đã được tạo lập!`,
+        )} vào tài khoản ký quỹ. Hợp đồng chuyển nhượng số đã sẵn sàng ký kết.`,
       });
       await fetchData(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
       addToast({
         type: "error",
         title: "Thanh toán thất bại",
-        message: err.message || "Không thể thực hiện thanh toán quyết toán.",
+        message:
+          err instanceof Error && err.message
+            ? err.message
+            : "Không thể thực hiện thanh toán quyết toán.",
       });
     } finally {
       setActionLoading(null);
     }
   };
 
-  // ─── Handle Runner Up: Accept Offer ───────────────────────────────────────
   const handleAcceptRunnerUp = async () => {
     if (!auction) return;
+    if (!canPay) {
+      setDepositInitialAmount(deficitAmount);
+      setDepositModalOpen(true);
+      return;
+    }
     setActionLoading("ACCEPT_RUNNER_UP");
     try {
       await auctionService.acceptRunnerUpOffer(auction.id);
       setPaymentSuccess(true);
       addToast({
         type: "success",
-        title: "Đã chấp thuận mua SIM & Ký quỹ thành công! 🎉",
+        title: "Đã nhận quyền mua & ký quỹ thành công",
         message:
-          "Hệ thống đã tự động cấn trừ ký quỹ từ ví khả dụng và khởi tạo hợp đồng chuyển nhượng số.",
+          "Hệ thống đã cấn trừ ký quỹ từ ví khả dụng và khởi tạo hợp đồng chuyển nhượng.",
       });
       await fetchData(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
       addToast({
         type: "error",
         title: "Thao tác thất bại",
-        message: err.message || "Không thể chấp thuận quyền mua.",
+        message:
+          err instanceof Error && err.message
+            ? err.message
+            : "Không thể chấp thuận quyền mua.",
       });
     } finally {
       setActionLoading(null);
     }
   };
 
-  // ─── Handle Runner Up: Reject Offer ───────────────────────────────────────
   const handleRejectRunnerUp = async () => {
     if (!auction) return;
     setActionLoading("REJECT_RUNNER_UP");
@@ -356,24 +290,26 @@ export default function AuctionPaymentTerminalPage({
       setRunnerUpRejected(true);
       addToast({
         type: "info",
-        title: "Đã từ chối nhận mua",
+        title: "Đã từ chối lời mời mua SIM",
         message: `Bạn đã từ chối nhận mua SIM ${formatPhoneNumber(
           auction.simPhoneNumber
-        )}. Toàn bộ tiền cọc đã được hoàn trả về ví khả dụng của bạn!`,
+        )}. Tiền cọc đã được hoàn trả về ví khả dụng.`,
       });
       await fetchData(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
       addToast({
         type: "error",
         title: "Thao tác thất bại",
-        message: err.message || "Không thể từ chối nhận mua.",
+        message:
+          err instanceof Error && err.message
+            ? err.message
+            : "Không thể từ chối nhận mua.",
       });
     } finally {
       setActionLoading(null);
     }
   };
 
-  // ─── Handle Winner: Forfeit Purchase ──────────────────────────────────────
   const handleForfeit = async () => {
     if (!auction) return;
     setActionLoading("FORFEIT");
@@ -387,619 +323,547 @@ export default function AuctionPaymentTerminalPage({
         type: "warning",
         title: "Đã từ bỏ quyền mua SIM",
         message:
-          "Hệ thống đã ghi nhận việc từ bỏ quyền mua. Tiền cọc đã được phân bổ bồi thường theo quy chế sàn.",
+          "Hệ thống đã ghi nhận việc từ bỏ quyền mua và xử lý tiền cọc theo quy chế sàn.",
       });
       await fetchData(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
       addToast({
         type: "error",
         title: "Thao tác thất bại",
-        message: err.message || "Không thể từ bỏ quyền mua.",
+        message:
+          err instanceof Error && err.message
+            ? err.message
+            : "Không thể từ bỏ quyền mua.",
       });
     } finally {
       setActionLoading(null);
     }
   };
 
-  const carrierColor = getCarrierColor(auction?.carrierName || "Viettel");
-
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
+    <div className={styles.pageShell}>
       <Navbar />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {/* ── Breadcrumb & Top Controls ── */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Link href="/" className="hover:text-[#001743] transition-colors font-medium">
-              Trang chủ
-            </Link>
-            <span>/</span>
-            <Link
-              href="/profile?tab=settlements"
-              className="hover:text-[#001743] transition-colors font-medium"
-            >
-              Ký quỹ &amp; quyền mua
-            </Link>
-            <span>/</span>
-            <Link
-              href={`/auctions/${auctionId}`}
-              className="hover:text-[#001743] transition-colors font-medium"
-            >
-              Phiên #{auction?.auctionCode || "AUC"}
-            </Link>
-            <span>/</span>
-            <span className="text-[#001743] font-bold">Thanh toán quyết toán</span>
-          </div>
-
-          <div className="flex items-center gap-2">
+      <main className={styles.pageMain}>
+        <div className={styles.crumbRow}>
+          <Link href="/profile?tab=settlements" className={styles.crumbLink}>
+            ← Ký quỹ &amp; quyền mua
+          </Link>
+          <div className={styles.crumbActions}>
             <button
               type="button"
-              onClick={() => fetchData(true)}
+              onClick={() => void fetchData(true)}
               disabled={refreshing}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 shadow-2xs transition-colors cursor-pointer"
+              className={styles.btnGhost}
             >
-              <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
-              <span>Đồng bộ đối soát</span>
+              <RefreshCw
+                size={14}
+                className={refreshing ? "animate-spin" : ""}
+              />
+              <span>Đồng bộ</span>
             </button>
-            <Link
-              href={`/auctions/${auctionId}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 shadow-2xs transition-colors"
-            >
-              <ArrowLeft size={13} />
-              <span>Xem phòng đấu giá</span>
+            <Link href={`/auctions/${auctionId}`} className={styles.btnGhost}>
+              Xem phòng đấu giá
             </Link>
           </div>
         </div>
 
-        {/* ── Loading Skeleton ── */}
         {loading ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-4 shadow-xs">
-            <RefreshCw size={30} className="animate-spin mx-auto text-[#001743]" />
-            <p className="text-sm font-bold text-slate-700">
-              Đang khởi tạo cổng thanh toán & đối soát ký quỹ...
-            </p>
-          </div>
-        ) : !auction ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-xs">
-            <AlertTriangle size={36} className="text-amber-500 mx-auto" />
-            <h2 className="text-lg font-black text-[#001743]">
-              Không tìm thấy phiên đấu giá
-            </h2>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Phiên đấu giá không tồn tại hoặc bạn không có quyền thanh toán phiên này.
-            </p>
-            <Link
-              href="/profile?tab=settlements"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[6px] bg-[#001743] text-white text-xs font-bold hover:bg-[#00266B] transition-colors"
-            >
-              Về giao dịch cần hoàn tất
-            </Link>
-          </div>
-        ) : !isAlreadyPaid && !hasPaymentAction ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
-            <p className="text-sm font-semibold text-slate-700">Không có yêu cầu ký quỹ đang chờ bạn ở phiên này.</p>
-            <Link href="/profile?tab=settlements" className="mt-3 inline-flex text-sm font-bold text-[#001743] underline">
-              Về Ký quỹ &amp; quyền mua
-            </Link>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {/* ── SUCCESS STATE BANNER ── */}
-            {isAlreadyPaid && (
-              <div className="bg-gradient-to-r from-emerald-500/10 via-emerald-500/5 to-transparent border-l-4 border-emerald-500 p-5 rounded-r-2xl flex items-start gap-4 shadow-2xs">
-                <CheckCircle2 size={24} className="text-emerald-600 shrink-0 mt-0.5" />
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <h3 className="font-extrabold text-base text-emerald-950 m-0">
-                      Giao dịch đã được thanh toán & bảo chứng ký quỹ thành công! 🎉
-                    </h3>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                      Đã phong toả 100%
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-700 leading-relaxed max-w-2xl">
-                    Số tiền <strong>{formatVND(trade?.escrowAmount || purchasePrice)}</strong> đã được chuyển
-                    vào tài khoản ký quỹ bảo vệ giao dịch của TrustSim. Hợp đồng chuyển nhượng SIM số hóa đã được
-                    kích hoạt sẵn sàng để hai bên tiến hành ký kết điện tử.
-                  </p>
-                  <div className="flex items-center gap-3 pt-1 flex-wrap">
-                    {trade ? (
-                      <Link
-                        href={`/trades/${trade.id}`}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#001743] hover:bg-[#00266B] text-white text-xs font-bold shadow-xs transition-colors"
-                      >
-                        <FileCheck2 size={15} />
-                        <span>Vào ký hợp đồng chuyển nhượng #{trade.tradeTransactionCode}</span>
-                        <ArrowRight size={14} />
-                      </Link>
-                    ) : (
-                      <Link
-                        href="/profile?tab=contracts"
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#001743] hover:bg-[#00266B] text-white text-xs font-bold shadow-xs transition-colors"
-                      >
-                        <FileCheck2 size={15} />
-                        <span>Xem danh sách hợp đồng & giao dịch</span>
-                        <ArrowRight size={14} />
-                      </Link>
-                    )}
-                    <Link
-                      href={`/auctions/${auctionId}`}
-                      className="text-xs font-bold text-slate-600 hover:text-[#001743] hover:underline"
-                    >
-                      Về trang phiên đấu giá
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ── RUNNER-UP REJECTED BANNER ── */}
-            {runnerUpRejected && (
-              <div className="bg-slate-100 border border-slate-200 p-5 rounded-2xl flex items-start gap-3">
-                <XCircle size={20} className="text-slate-500 shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="font-bold text-sm text-[#001743]">
-                    Bạn đã từ chối nhận mua SIM
-                  </h4>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Hệ thống đã ghi nhận việc từ chối nhận mua. Tiền cọc đã được bảo lưu hoặc hoàn trả về
-                    ví khả dụng của bạn theo quy định.
-                  </p>
-                  <Link
-                    href="/profile?tab=settlements"
-                    className="inline-flex items-center gap-1 mt-3 px-3.5 py-1.5 rounded-[6px] bg-[#001743] text-white text-xs font-bold"
-                  >
-                    Về giao dịch cần hoàn tất
-                  </Link>
-                </div>
-              </div>
-            )}
-
-            {/* ═══════════════════════════════════════════════════════════════════
-                SPLIT-VIEW: 2 CỘT (7 COLS Hóa đơn & Ví | 5 COLS Thẻ SIM & Quyền lợi)
-                ═══════════════════════════════════════════════════════════════════ */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* ── CỘT TRÁI (7 COLS): HÓA ĐƠN QUYẾT TOÁN & THANH TOÁN ── */}
-              <div className="lg:col-span-7 space-y-5">
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-6">
-                  {/* Header Settlement */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isAlreadyPaid
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          : isRunnerUp
-                            ? "bg-purple-50 text-purple-700 border border-purple-200"
-                            : "bg-amber-50 text-amber-700 border border-amber-200"
-                          }`}
-                      >
-                        {isAlreadyPaid ? (
-                          <CheckCircle2 size={20} />
-                        ) : isRunnerUp ? (
-                          <Award size={20} />
-                        ) : (
-                          <Trophy size={20} />
-                        )}
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h2 className="text-base font-black text-[#001743] m-0">
-                            {isAlreadyPaid
-                              ? "Quyết toán hoàn tất (Đã ký quỹ)"
-                              : isRunnerUp
-                                ? "Quyết toán tiếp quản SIM (Á Quân)"
-                                : "Quyết toán trúng đấu giá SIM"}
-                          </h2>
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${isAlreadyPaid
-                              ? "bg-emerald-100 text-emerald-900 border border-emerald-200"
-                              : isRunnerUp
-                                ? "bg-purple-100 text-purple-900 border border-purple-200"
-                                : "bg-emerald-100 text-emerald-900 border border-emerald-200"
-                              }`}
-                          >
-                            {isAlreadyPaid
-                              ? "Đã nộp tiền bảo chứng"
-                              : isRunnerUp
-                                ? "Chuyển giao quyền mua"
-                                : "Quán quân"}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-500 m-0 mt-0.5">
-                          Phiên đấu giá #{auction.auctionCode}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Countdown Timer */}
-                    {formattedCountdown && !isAlreadyPaid && (
-                      <div
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-mono font-bold shrink-0 ${isExpired
-                          ? "bg-rose-50 border-rose-200 text-rose-700"
-                          : "bg-blue-50 border-blue-200 text-blue-900"
-                          }`}
-                      >
-                        <Clock size={13} className="text-blue-700" />
-                        <span>{formattedCountdown}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* ── BẢNG TÍNH HÓA ĐƠN CHI TIẾT ── */}
-                  <div className="space-y-3">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Hóa đơn quyết toán tiền mua SIM
-                    </h3>
-
-                    <div className="rounded-xl border border-slate-200 overflow-hidden text-xs">
-                      {/* Dòng 1: Giá mua SIM */}
-                      <div className="p-3.5 bg-slate-50 flex items-center justify-between border-b border-slate-200">
-                        <span className="text-slate-600 font-medium">
-                          {isRunnerUp
-                            ? "Mức giá đề xuất của bạn (Giá Á Quân):"
-                            : "Mức giá trúng đấu giá chính thức:"}
-                        </span>
-                        <span className="font-mono font-bold text-[#001743] text-sm tabular-nums">
-                          {formatVND(purchasePrice)}
-                        </span>
-                      </div>
-
-                      {/* Dòng 2: Trừ tiền cọc bảo chứng đã đặt (chỉ hiện khi có cọc cấn trừ thực tế) */}
-                      {depositLocked > 0 && (
-                        <div className="p-3.5 bg-emerald-50/60 flex items-center justify-between border-b border-emerald-200">
-                          <div className="flex items-center gap-1.5 text-emerald-900 font-medium">
-                            <Lock size={14} className="text-emerald-600" />
-                            <span>Tiền đặt cọc bảo chứng (Đã cấn trừ):</span>
-                          </div>
-                          <span className="font-mono font-bold text-emerald-700 tabular-nums">
-                            -{formatVND(depositLocked)}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Dòng 3: SỐ TIỀN CÒN LẠI HOẶC TRẠNG THÁI ĐÃ TẤT TOÁN */}
-                      {isAlreadyPaid ? (
-                        <div className="p-4 bg-emerald-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t border-emerald-200">
-                          <div>
-                            <div className="text-xs font-black uppercase tracking-wider text-emerald-950 flex items-center gap-1.5">
-                              <CheckCircle2 size={16} className="text-emerald-600" />
-                              <span>Trạng thái thanh toán bảo chứng:</span>
-                            </div>
-                            <div className="text-[11px] text-emerald-700 mt-0.5">
-                              Đã nộp 100% vào tài khoản ký quỹ TrustSim
-                            </div>
-                          </div>
-
-                          <div className="text-right">
-                            <div className="font-mono text-xl font-black text-emerald-700 tabular-nums">
-                              {formatVND(trade?.escrowAmount || purchasePrice)}
-                            </div>
-                            <div className="text-[11px] text-emerald-600 font-bold">
-                              Đã phong toả bảo vệ an toàn
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="p-4 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <div>
-                            <div className="text-xs font-black uppercase tracking-wider text-[#001743] flex items-center gap-1.5">
-                              <Sparkles size={14} className="text-[#E4011E]" />
-                              <span>Số tiền còn lại cần thanh toán:</span>
-                            </div>
-                            <div className="text-[11px] text-slate-400 mt-0.5">
-                              {isRunnerUp
-                                ? "Mức giá trả của Á quân nạp vào quỹ bảo chứng"
-                                : "Giá mua SIM trừ đi khoản cọc ban đầu"}
-                            </div>
-                          </div>
-
-                          <div className="text-right">
-                            <div className="font-mono text-xl font-black text-[#E4011E] tabular-nums">
-                              {formatVND(remainingPaymentRequired)}
-                            </div>
-                            <div className="text-[11px] text-slate-400 font-medium">
-                              Giữ an toàn trong quỹ ký quỹ trung gian
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* ── KIỂM TRA SỐ DƯ VÍ (WALLET CHECK) ── */}
-                  <div className="rounded-xl border border-slate-200 p-4 space-y-3 bg-slate-50/70">
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <Wallet size={16} className="text-[#001743]" />
-                        <span className="font-bold text-[#001743]">
-                          Ví TrustSim cá nhân của bạn
-                        </span>
-                      </div>
-                      <span className="font-mono text-sm font-black text-[#001743] tabular-nums">
-                        {formatVND(availableBalance)}
-                      </span>
-                    </div>
-
-                    {isAlreadyPaid ? (
-                      <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center gap-2 text-xs text-emerald-800 font-medium">
-                        <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                        <span>
-                          Giao dịch này đã được tất toán thành công. Không cần nạp thêm tiền.
-                        </span>
-                      </div>
-                    ) : canPay ? (
-                      <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center gap-2 text-xs text-emerald-800 font-medium">
-                        <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                        <span>
-                          Số dư khả dụng trong ví <strong>đủ để thanh toán</strong> đơn hàng này.
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
-                        <div className="flex items-center gap-2">
-                          <AlertTriangle size={18} className="text-amber-700 shrink-0" />
-                          <div>
-                            <span>Ví hiện đang thiếu: </span>
-                            <strong className="font-mono text-sm text-[#E4011E]">
-                              {formatVND(deficitAmount)}
-                            </strong>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDepositInitialAmount(deficitAmount);
-                            setDepositModalOpen(true);
-                          }}
-                          className="px-3.5 py-2 rounded-lg bg-[#E4011E] hover:bg-[#C90019] text-white font-bold transition-colors shadow-xs shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <CreditCard size={14} />
-                          <span>Nạp thêm {formatVND(deficitAmount)}</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* ── ACTION BUTTONS ── */}
-                  {!isAlreadyPaid && !runnerUpRejected ? (
-                    <div className="space-y-3 pt-2">
-                      {isRunnerUp && settlement?.actionRequired === "RESPOND_RUNNER_UP_OFFER" ? (
-                        /* Trường hợp Á Quân được mời: Chấp thuận hoặc Từ chối */
-                        <div className="flex flex-col sm:flex-row items-center gap-3">
-                          <button
-                            type="button"
-                            disabled={actionLoading !== null || isExpired}
-                            onClick={handleRejectRunnerUp}
-                            className="w-full sm:w-1/2 py-3 px-4 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all disabled:opacity-50 text-center cursor-pointer"
-                          >
-                            {actionLoading === "REJECT_RUNNER_UP" ? (
-                              <RefreshCw size={14} className="animate-spin mx-auto" />
-                            ) : (
-                              "❌ Từ chối mua (Không mất gì)"
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={actionLoading !== null || isExpired || !canPay}
-                            onClick={handleAcceptRunnerUp}
-                            className={`w-full sm:w-1/2 py-3 px-4 rounded-xl text-white text-xs font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${canPay
-                              ? "bg-purple-700 hover:bg-purple-800 active:scale-[0.99]"
-                              : "bg-slate-400 cursor-not-allowed"
-                              }`}
-                          >
-                            {actionLoading === "ACCEPT_RUNNER_UP" ? (
-                              <RefreshCw size={14} className="animate-spin" />
-                            ) : (
-                              <Award size={15} />
-                            )}
-                            <span>
-                              {canPay
-                                ? `🎉 Chấp thuận mua SIM (${formatVND(purchasePrice)})`
-                                : `Ví thiếu ${formatVND(deficitAmount)} để nhận mua`}
-                            </span>
-                          </button>
-                        </div>
-                      ) : (
-                        /* Trường hợp thanh toán trực tiếp (Quán quân hoặc Á quân chưa thanh toán) */
-                        <div className="flex flex-col sm:flex-row items-center gap-3">
-                          <button
-                            type="button"
-                            disabled={actionLoading !== null || isExpired}
-                            onClick={() => setForfeitModalOpen(true)}
-                            className="w-full sm:w-1/3 py-3 px-4 rounded-xl border border-slate-300 hover:bg-slate-100 text-rose-700 text-xs font-bold transition-all disabled:opacity-50 text-center cursor-pointer"
-                          >
-                            Từ bỏ quyền mua
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={actionLoading !== null || !canPay || isExpired}
-                            onClick={handleConfirmPayment}
-                            className={`w-full sm:w-2/3 py-3.5 px-4 rounded-xl text-white text-xs font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${canPay
-                              ? "bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99]"
-                              : "bg-slate-400 cursor-not-allowed"
-                              }`}
-                          >
-                            {actionLoading === "PAY" ? (
-                              <RefreshCw size={15} className="animate-spin" />
-                            ) : (
-                              <CheckCircle2 size={16} />
-                            )}
-                            <span>
-                              {canPay
-                                ? `Xác nhận thanh toán ${formatVND(remainingPaymentRequired)}`
-                                : "Vui lòng nạp thêm tiền để thanh toán"}
-                            </span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-
-              {/* ── CỘT PHẢI (5 COLS): THẺ SIM & BẢO ĐẢM KÝ QUỸ ── */}
-              <div className="lg:col-span-5 space-y-5">
-                {/* ── THẺ SIM SANG TRỌNG ── */}
-                <div className="bg-gradient-to-br from-[#001743] via-[#00266B] to-[#001743] rounded-2xl p-5 text-white shadow-md relative overflow-hidden border border-slate-700">
-                  <div className="flex items-center justify-between mb-4">
-                    <span
-                      style={{ backgroundColor: carrierColor }}
-                      className="px-2.5 py-1 rounded-[6px] text-xs font-black text-white uppercase tracking-wider font-mono shadow-xs"
-                    >
-                      {auction.carrierName}
-                    </span>
-                    <span className="text-[11px] font-mono font-bold text-slate-300 bg-white/10 px-2 py-0.5 rounded">
-                      #{auction.auctionCode}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-4 my-3">
-                    <SimMicrochip />
-                    <div>
-                      <div className="text-[11px] text-slate-300 font-mono uppercase tracking-wider">
-                        Số thuê bao bàn giao
-                      </div>
-                      <div className="text-xl sm:text-2xl font-black font-mono tracking-tight text-white">
-                        {formatPhoneNumber(auction.simPhoneNumber)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-3 mt-3 border-t border-white/15 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="text-[10px] text-slate-300 uppercase block font-mono">
-                        {isAlreadyPaid
-                          ? "Số tiền bảo chứng ký quỹ"
-                          : isRunnerUp
-                            ? "Giá tiếp quản Á Quân"
-                            : "Giá trúng đấu giá"}
-                      </span>
-                      <span className="font-mono font-black text-amber-300 text-sm">
-                        {formatVND(purchasePrice)}
-                      </span>
-                    </div>
-
-                    <div className="text-right">
-                      <span className="text-[10px] text-slate-300 uppercase block font-mono">
-                        Trạng thái
-                      </span>
-                      <span className="font-bold text-emerald-400 text-xs flex items-center gap-1 justify-end">
-                        <ShieldCheck size={13} />
-                        {isAlreadyPaid ? "Đã ký quỹ" : "Chờ quyết toán"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* ── BẢO ĐẢM PHÁP LÝ & KÝ QUỸ AN TOÀN ── */}
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-                  <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
-                    <ShieldCheck size={18} className="text-emerald-600" />
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#001743] m-0">
-                      Bảo đảm an toàn từ TrustSim
-                    </h3>
-                  </div>
-
-                  <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
-                    <div className="flex items-start gap-2.5">
-                      <div className="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
-                        1
-                      </div>
-                      <div>
-                        <strong>Bảo chứng ký quỹ 100%:</strong> Tiền thanh toán được giữ tại tài khoản
-                        trung gian của sàn, hoàn toàn không chuyển ngay cho Người Bán.
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-2.5">
-                      <div className="w-5 h-5 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
-                        2
-                      </div>
-                      <div>
-                        <strong>Ký hợp đồng chuyển nhượng điện tử:</strong> Hợp đồng số hóa có chứng thư
-                        số PAdES được tạo lập tự động giữa Bên Mua, Bên Bán và Sàn TrustSim.
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-2.5">
-                      <div className="w-5 h-5 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
-                        3
-                      </div>
-                      <div>
-                        <strong>Hoàn tiền 100% nếu có tranh chấp:</strong> Nếu người bán không sang
-                        tên hoặc SIM có tranh chấp với nhà mạng, bạn được hoàn trả 100% tiền mua và
-                        tiền cọc.
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-100">
-                    <Link
-                      href={`/auctions/${auctionId}`}
-                      target="_blank"
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 transition-colors"
-                    >
-                      <ExternalLink size={13} />
-                      <span>Xem lại diễn biến phòng đấu giá</span>
-                    </Link>
-                  </div>
-                </div>
-              </div>
+          <section className={styles.sheet}>
+            <div className={styles.emptyBox}>
+              <RefreshCw size={24} className="animate-spin text-[#001743]" />
+              <p className={styles.pageSubtitle}>
+                Đang đối soát thông tin ký quỹ và số dư ví...
+              </p>
             </div>
-          </div>
-        )}
-      </main>
-
-      {/* ── MODAL: TỪ BỎ QUYỀN MUA (FORFEIT) ── */}
-      {forfeitModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
-        >
-          <div className="relative w-full max-w-md bg-white rounded-2xl border border-slate-200 p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-              <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-                <AlertTriangle size={18} />
-              </div>
+          </section>
+        ) : !auction ? (
+          <section className={styles.sheet}>
+            <div className={styles.emptyBox}>
+              <h1 className={styles.pageTitle} style={{ fontSize: 18 }}>
+                Không tìm thấy phiên đấu giá
+              </h1>
+              <p className={styles.pageSubtitle} style={{ maxWidth: 420 }}>
+                Phiên đấu giá không tồn tại hoặc bạn không có quyền thanh toán
+                phiên này.
+              </p>
+              <Link
+                href="/profile?tab=settlements"
+                className={styles.btnPrimary}
+                style={{ marginTop: 10 }}
+              >
+                Về Ký quỹ &amp; quyền mua
+              </Link>
+            </div>
+          </section>
+        ) : !isAlreadyPaid && !hasPaymentAction ? (
+          <section className={styles.sheet}>
+            <div className={styles.emptyBox}>
+              <h1 className={styles.pageTitle} style={{ fontSize: 18 }}>
+                Không có yêu cầu ký quỹ đang chờ
+              </h1>
+              <p className={styles.pageSubtitle} style={{ maxWidth: 420 }}>
+                Phiên #{auction.auctionCode} hiện không có khoản thanh toán nào
+                đang chờ bạn xử lý.
+              </p>
+              <Link
+                href="/profile?tab=settlements"
+                className={styles.btnGhost}
+                style={{ marginTop: 10 }}
+              >
+                Về Ký quỹ &amp; quyền mua
+              </Link>
+            </div>
+          </section>
+        ) : (
+          <>
+            <div className={styles.pageHead}>
               <div>
-                <h3 className="text-sm font-black text-[#001743] m-0">
-                  Xác nhận từ bỏ quyền mua SIM
-                </h3>
-                <p className="text-xs text-slate-500 m-0 mt-0.5">
-                  Phiên #{auction?.auctionCode}
+                <h1 className={styles.pageTitle}>
+                  {isAlreadyPaid
+                    ? "Đã hoàn tất ký quỹ bảo chứng"
+                    : isRunnerUp
+                      ? "Nhận quyền mua SIM (Á quân)"
+                      : "Thanh toán ký quỹ trúng đấu giá"}
+                </h1>
+                <p className={styles.pageSubtitle}>
+                  Phiên đấu giá #{auction.auctionCode} ·{" "}
+                  {isRunnerUp
+                    ? "Quyền mua được chuyển giao sau khi người thắng trước bỏ cọc"
+                    : "Khoản tiền được bảo chứng an toàn cho đến khi sang tên SIM thành công"}
                 </p>
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 leading-relaxed">
-              <strong>Lưu ý chế tài:</strong> Khi từ bỏ quyền mua, toàn bộ tiền cọc bảo chứng{" "}
-              <strong>{formatVND(depositLocked)}</strong> sẽ bị tịch thu để bồi thường thiệt hại cho
-              Người Bán và chi phí vận hành sàn.
+            <div className={styles.splitLayout}>
+              {/* ── CỘT TRÁI: BẢNG QUYẾT TOÁN KÝ QUỸ ── */}
+              <section className={styles.sheet}>
+                {isAlreadyPaid && (
+                  <div className={`${styles.callout} ${styles.calloutOk}`}>
+                    <strong>
+                      Đã phong tỏa đủ 100% giá trị giao dịch (
+                      {formatVND(trade?.escrowAmount || purchasePrice)}).
+                    </strong>{" "}
+                    Hợp đồng chuyển nhượng điện tử đã được kích hoạt để hai bên
+                    ký kết xác thực qua VNPT SmartCA.
+                  </div>
+                )}
+
+                {runnerUpRejected && (
+                  <div className={styles.callout}>
+                    <strong>Bạn đã từ chối lời mời mua SIM.</strong> Tiền cọc
+                    tham gia đã được hoàn trả về ví khả dụng của bạn theo quy
+                    định.
+                  </div>
+                )}
+
+                {!isAlreadyPaid && !runnerUpRejected && isRunnerUpOffer && (
+                  <div className={styles.callout}>
+                    <strong>Bạn đang được mời mua theo mức giá Á quân.</strong>{" "}
+                    Nếu từ chối lời mời này, tiền cọc tham gia của bạn sẽ được
+                    hoàn trả 100% về ví mà không bị phạt.
+                  </div>
+                )}
+
+                <div className={styles.simStrip}>
+                  <div>
+                    <div className={styles.simPhone}>
+                      {formatPhoneNumber(auction.simPhoneNumber)}
+                    </div>
+                    <div className={styles.simMeta}>
+                      {auction.carrierName} ·{" "}
+                      {auction.auctionType === "DUTCH"
+                        ? "Đấu giá giảm dần"
+                        : "Đấu giá tăng dần"}{" "}
+                      ·{" "}
+                      <strong>
+                        {isRunnerUp ? "Vai trò: Á quân" : "Vai trò: Người thắng"}
+                      </strong>
+                    </div>
+                  </div>
+                  {isAlreadyPaid ? (
+                    <span className={styles.statusPill}>
+                      <span className={`${styles.dot} ${styles.dotOk}`} />
+                      Đã ký quỹ 100%
+                    </span>
+                  ) : formattedCountdown ? (
+                    <div
+                      className={`${styles.timerPill} ${
+                        isExpired ? styles.timerPillExpired : ""
+                      }`}
+                    >
+                      {formattedCountdown}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className={styles.sectionKicker}>
+                  Chi tiết quyết toán ký quỹ
+                </div>
+                <div className={styles.ledger}>
+                  <div className={styles.ledgerRow}>
+                    <span className={styles.ledgerKey}>
+                      {isRunnerUp
+                        ? "Mức giá Á quân của bạn"
+                        : "Giá trúng đấu giá chính thức"}
+                    </span>
+                    <span className={styles.ledgerVal}>
+                      {formatVND(purchasePrice)}
+                    </span>
+                  </div>
+
+                  {!isAlreadyPaid && depositLocked > 0 && (
+                    <div className={styles.ledgerRow}>
+                      <span className={styles.ledgerKey}>
+                        Tiền cọc đang tạm khóa (tự động cấn trừ)
+                        <span className={styles.ledgerKeySub}>
+                          Đã giữ từ lúc đăng ký tham gia phiên
+                        </span>
+                      </span>
+                      <span
+                        className={`${styles.ledgerVal} ${styles.ledgerValPlus}`}
+                      >
+                        − {formatVND(depositLocked)}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className={styles.ledgerRow}>
+                    <span className={styles.ledgerKey}>
+                      Phí nền tảng người mua
+                    </span>
+                    <span className={styles.ledgerVal}>0 ₫</span>
+                  </div>
+
+                  <div
+                    className={`${styles.ledgerRow} ${styles.ledgerRowTotal}`}
+                  >
+                    <span
+                      className={styles.ledgerKey}
+                      style={{ fontWeight: 700, color: "#001743" }}
+                    >
+                      {isAlreadyPaid
+                        ? "Tổng tiền đã đưa vào ký quỹ"
+                        : "Số tiền cần thanh toán thêm"}
+                      <span className={styles.ledgerKeySub}>
+                        {isAlreadyPaid
+                          ? "Đang được TrustSim bảo chứng an toàn"
+                          : deadlineLabel
+                            ? `Hạn cuối thanh toán: ${deadlineLabel}`
+                            : "Giữ an toàn trong quỹ ký quỹ trung gian"}
+                      </span>
+                    </span>
+                    <span
+                      className={`${styles.ledgerVal} ${styles.ledgerValGrand}`}
+                    >
+                      {formatVND(
+                        isAlreadyPaid
+                          ? trade?.escrowAmount || purchasePrice
+                          : remainingPaymentRequired
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                <div className={styles.policyList}>
+                  <div>
+                    <strong>Cơ chế bảo vệ 3 lớp của TrustSim:</strong>
+                  </div>
+                  <div>
+                    1. Toàn bộ tiền mua được giữ trong tài khoản ký quỹ, chỉ
+                    giải ngân cho người bán sau khi hoàn tất sang tên chính chủ.
+                  </div>
+                  <div>
+                    2. Hợp đồng chuyển nhượng điện tử được ký xác thực qua VNPT
+                    SmartCA ngay sau bước ký quỹ.
+                  </div>
+                  <div>
+                    3. Nếu bên bán không bàn giao SIM đúng hạn hoặc phát sinh
+                    tranh chấp hợp lệ, bạn được hoàn 100% số tiền đã ký quỹ.
+                  </div>
+                </div>
+              </section>
+
+              {/* ── CỘT PHẢI: MIDNIGHT NAVY CHECKOUT RAIL ── */}
+              <aside className={styles.navyRail}>
+                <div>
+                  <div className={styles.railKicker}>
+                    {isAlreadyPaid
+                      ? "Trạng thái ký quỹ"
+                      : "Đối chiếu ví cá nhân"}
+                  </div>
+                  <div className={styles.railAmount}>
+                    {formatVND(
+                      isAlreadyPaid
+                        ? trade?.escrowAmount || purchasePrice
+                        : remainingPaymentRequired
+                    )}
+                  </div>
+                  <div className={styles.railSub}>
+                    {isAlreadyPaid
+                      ? "Đã bảo chứng 100% giá trị SIM"
+                      : "Số tiền cần trừ thêm từ ví khả dụng"}
+                  </div>
+                </div>
+
+                <div className={styles.railDivider} />
+
+                {isAlreadyPaid ? (
+                  <>
+                    {trade?.tradeTransactionCode && (
+                      <div className={styles.railKv}>
+                        <span>Mã giao dịch</span>
+                        <strong>{trade.tradeTransactionCode}</strong>
+                      </div>
+                    )}
+                    <div className={styles.railKv}>
+                      <span>Bước tiếp theo</span>
+                      <strong className={styles.railValOk}>
+                        Ký hợp đồng SmartCA
+                      </strong>
+                    </div>
+
+                    <Link
+                      href={
+                        trade
+                          ? `/trades/${trade.id}`
+                          : "/profile?tab=contracts"
+                      }
+                      className={styles.btnOnNavy}
+                    >
+                      <span>
+                        {trade
+                          ? "Vào ký hợp đồng chuyển nhượng"
+                          : "Xem danh sách hợp đồng"}
+                      </span>
+                      <ArrowRight size={15} />
+                    </Link>
+                    <Link
+                      href={`/auctions/${auctionId}`}
+                      className={styles.btnOnNavyGhost}
+                    >
+                      Về trang phiên đấu giá
+                    </Link>
+                  </>
+                ) : runnerUpRejected ? (
+                  <Link
+                    href="/profile?tab=settlements"
+                    className={styles.btnOnNavy}
+                  >
+                    Về Ký quỹ &amp; quyền mua
+                  </Link>
+                ) : (
+                  <>
+                    <div className={styles.railKv}>
+                      <span>Số dư ví khả dụng</span>
+                      <strong>{formatVND(availableBalance)}</strong>
+                    </div>
+                    {depositLocked > 0 && (
+                      <div className={styles.railKv}>
+                        <span>Cọc đang giữ sẽ cấn trừ</span>
+                        <strong>{formatVND(depositLocked)}</strong>
+                      </div>
+                    )}
+                    <div className={styles.railKv}>
+                      <span>
+                        {deficitAmount > 0
+                          ? "Còn thiếu trong ví"
+                          : "Số dư sau thanh toán"}
+                      </span>
+                      <strong
+                        className={
+                          deficitAmount > 0
+                            ? styles.railValWarn
+                            : styles.railValOk
+                        }
+                      >
+                        {deficitAmount > 0
+                          ? formatVND(deficitAmount)
+                          : formatVND(Math.max(0, balanceAfterPay))}
+                      </strong>
+                    </div>
+
+                    {deficitAmount > 0 ? (
+                      <>
+                        <div className={styles.railAlert}>
+                          Ví hiện còn thiếu{" "}
+                          <strong>{formatVND(deficitAmount)}</strong>. Nạp bổ
+                          sung trực tiếp để hoàn tất thanh toán trước hạn.
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isExpired}
+                          onClick={() => {
+                            setDepositInitialAmount(deficitAmount);
+                            setDepositModalOpen(true);
+                          }}
+                          className={styles.btnOnNavy}
+                        >
+                          Nạp thêm {formatVND(deficitAmount)}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <div
+                          className={`${styles.railAlert} ${styles.railAlertOk}`}
+                        >
+                          Số dư ví đủ điều kiện. Bấm xác nhận để chuyển tiền vào
+                          ký quỹ và mở hợp đồng ngay.
+                        </div>
+                        <button
+                          type="button"
+                          disabled={actionLoading !== null || isExpired}
+                          onClick={
+                            isRunnerUpOffer
+                              ? handleAcceptRunnerUp
+                              : handleConfirmPayment
+                          }
+                          className={styles.btnOnNavy}
+                        >
+                          {(actionLoading === "PAY" ||
+                            actionLoading === "ACCEPT_RUNNER_UP") && (
+                            <RefreshCw size={15} className="animate-spin" />
+                          )}
+                          <span>
+                            {isRunnerUpOffer
+                              ? `Nhận mua & Thanh toán ${formatVND(
+                                  remainingPaymentRequired
+                                )}`
+                              : `Thanh toán ${formatVND(
+                                  remainingPaymentRequired
+                                )}`}
+                          </span>
+                        </button>
+                      </>
+                    )}
+
+                    {isRunnerUpOffer ? (
+                      <button
+                        type="button"
+                        disabled={actionLoading !== null || isExpired}
+                        onClick={handleRejectRunnerUp}
+                        className={styles.btnOnNavyGhost}
+                      >
+                        {actionLoading === "REJECT_RUNNER_UP" ? (
+                          <RefreshCw size={14} className="animate-spin" />
+                        ) : (
+                          "Từ chối lời mời mua (hoàn cọc)"
+                        )}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={actionLoading !== null || isExpired}
+                        onClick={() => setForfeitModalOpen(true)}
+                        className={styles.btnOnNavyDangerText}
+                      >
+                        Từ bỏ quyền mua (mất tiền cọc)
+                      </button>
+                    )}
+                  </>
+                )}
+              </aside>
+            </div>
+          </>
+        )}
+      </main>
+
+      <Footer />
+
+      {/* ── MODAL XÁC NHẬN TỪ BỎ QUYỀN MUA ── */}
+      {forfeitModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="forfeit-modal-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setForfeitModalOpen(false);
+          }}
+          className={styles.modalOverlay}
+        >
+          <div className={styles.modalCard}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+              }}
+            >
+              <div>
+                <h3
+                  id="forfeit-modal-title"
+                  style={{
+                    margin: 0,
+                    fontSize: 16.5,
+                    fontWeight: 700,
+                    color: "#001743",
+                  }}
+                >
+                  Xác nhận từ bỏ quyền mua SIM
+                </h3>
+                <p className={styles.pageSubtitle} style={{ marginTop: 2 }}>
+                  Phiên #{auction?.auctionCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={() => setForfeitModalOpen(false)}
+                className={styles.btnGhost}
+                style={{ width: 34, minHeight: 34, padding: 0 }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div
+              className={`${styles.callout} ${styles.calloutWarn}`}
+              style={{ marginBottom: 0 }}
+            >
+              <strong>Lưu ý chế tài:</strong> Khi từ bỏ quyền mua, toàn bộ tiền
+              cọc bảo chứng{" "}
+              <strong className={styles.num}>
+                {formatVND(depositLocked)}
+              </strong>{" "}
+              sẽ bị tịch thu để bồi thường cho Người bán và chi phí vận hành
+              sàn.
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Lý do từ bỏ (Tùy chọn):
+              <label
+                htmlFor="forfeit-reason-input"
+                style={{
+                  display: "block",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  marginBottom: 6,
+                }}
+              >
+                Lý do từ bỏ (tùy chọn)
               </label>
               <textarea
+                id="forfeit-reason-input"
                 value={forfeitReason}
                 onChange={(e) => setForfeitReason(e.target.value)}
                 placeholder="Ví dụ: Thay đổi nhu cầu cá nhân..."
                 rows={3}
-                className="w-full p-2.5 rounded-xl border border-slate-300 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#001743] focus:border-transparent resize-none"
+                className={styles.textarea}
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: 8,
+                paddingTop: 4,
+              }}
+            >
               <button
                 type="button"
                 onClick={() => setForfeitModalOpen(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 transition-colors cursor-pointer"
+                className={styles.btnGhost}
               >
                 Hủy bỏ
               </button>
@@ -1007,25 +871,24 @@ export default function AuctionPaymentTerminalPage({
                 type="button"
                 disabled={actionLoading === "FORFEIT"}
                 onClick={handleForfeit}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className={styles.btnDanger}
               >
                 {actionLoading === "FORFEIT" && (
                   <RefreshCw size={13} className="animate-spin" />
                 )}
-                <span>Chấp nhận phạt cọc & Từ bỏ</span>
+                <span>Chấp nhận phạt cọc &amp; Từ bỏ</span>
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ── MODAL NẠP TIỀN VIETQR SEPAY NHANH ── */}
       <DepositModal
         isOpen={depositModalOpen}
         initialAmount={depositInitialAmount}
         onClose={() => {
           setDepositModalOpen(false);
-          fetchData(true);
+          void fetchData(true);
         }}
         onSuccess={() => {
           setDepositModalOpen(false);
@@ -1034,7 +897,7 @@ export default function AuctionPaymentTerminalPage({
             title: "Nạp tiền thành công",
             message: "Số dư ví đã được cập nhật.",
           });
-          fetchData(true);
+          void fetchData(true);
         }}
       />
 

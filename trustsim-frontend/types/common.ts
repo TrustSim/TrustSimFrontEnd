@@ -86,6 +86,8 @@ export enum DisputeTicketSortBy {
   CreatedDate = 1,
   Status = 2,
   TradeTransactionId = 3,
+  ReviewDueAt = 4,
+  UpdatedAt = 5,
 }
 
 export enum NotificationSortBy {

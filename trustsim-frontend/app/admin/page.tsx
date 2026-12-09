@@ -1063,7 +1063,7 @@ export default function AdminControlCenter() {
       {currentTab === "customers" && <AdminCustomersTab />}
       {currentTab === "staff" && <AdminStaffTab />}
       {currentTab === "users" && <AdminCustomersTab />}
-      {currentTab === "disputes" && <AdminDisputesTab />}
+      {currentTab === "disputes" && <AdminDisputesTab ticketId={searchParams?.get("ticketId") || undefined} />}
       {currentTab === "transfer-review" && <AdminTransferReviewTab />}
       {currentTab === "documents" && <AdminDocumentsTab />}
       {currentTab === "audit-logs" && <AdminAuditLogsTab />}

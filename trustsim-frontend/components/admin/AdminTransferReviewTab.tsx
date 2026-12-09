@@ -45,6 +45,7 @@ import { getApiBaseUrl } from "@/services/apiConfig";
 import { authService } from "@/services/authService";
 import { notificationHubService } from "@/services/notificationHubService";
 import { tradeService } from "@/services/tradeService";
+import { disputeService } from "@/services/disputeService";
 import { userService, UserRoleEnum, type AdminUserDetailDto } from "@/services/userService";
 import type {
   SimTransferDetailsDto,
@@ -401,6 +402,7 @@ export default function AdminTransferReviewTab() {
   const [view, setView] = useState<"table" | "inbox">("table");
   const [contextTab, setContextTab] = useState<"info" | "history">("info");
   const [party, setParty] = useState<"all" | ReviewParty>("all");
+  const [sortOption, setSortOption] = useState<string>("priority");
   const [keyword, setKeyword] = useState("");
   const [debouncedKeyword, setDebouncedKeyword] = useState("");
 
@@ -467,11 +469,17 @@ export default function AdminTransferReviewTab() {
       setLoading(true);
       setLoadError("");
       try {
+        const [sortBy, sortOrder] =
+          sortOption === "priority"
+            ? [undefined, undefined]
+            : (sortOption.split(":") as [string, "asc" | "desc"]);
         const res = await tradeService.getProofReviewQueue({
           view: targetView,
           pageIndex: targetPage,
           pageSize,
           keyword: debouncedKeyword || undefined,
+          sortBy,
+          sortOrder,
         });
 
         setTotalCount(res.totalCount);
@@ -489,7 +497,7 @@ export default function AdminTransferReviewTab() {
         setLoading(false);
       }
     },
-    [queueTab, pageIndex, pageSize, debouncedKeyword, refreshBadgeCounts]
+    [queueTab, pageIndex, pageSize, debouncedKeyword, sortOption, refreshBadgeCounts]
   );
 
   useEffect(() => {
@@ -634,6 +642,26 @@ export default function AdminTransferReviewTab() {
 
   // Nạp ảnh bằng chứng qua Blob bảo mật (gửi kèm Bearer token) để tránh 403/CORS trên đường dẫn API nội bộ
   const selectedProofId = selected?.id ?? null;
+  const selectedTradeId = selected?.tradeId;
+  const [disputeHold, setDisputeHold] = useState<{ tradeId: string; ticketId: string } | null>(null);
+  useEffect(() => {
+    if (!selectedTradeId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const checkHold = async () => {
+      try {
+        const { ticketId } = await disputeService.activeHold(selectedTradeId);
+        if (!cancelled) setDisputeHold(ticketId ? { tradeId: selectedTradeId, ticketId } : null);
+      } catch {
+        // Keep the last confirmed hold during a temporary network error.
+      } finally {
+        if (!cancelled) timer = setTimeout(checkHold, 10000);
+      }
+    };
+    void checkHold();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [selectedTradeId]);
+  const holdTicketId = disputeHold?.tradeId === selectedTradeId ? disputeHold?.ticketId : undefined;
   const currentImageId = currentImage?.id ?? null;
   const currentImageRawUrl = currentImage?.imageUrl ?? "";
 
@@ -1158,6 +1186,22 @@ export default function AdminTransferReviewTab() {
             { value: "buyer", label: "Bên mua" },
           ]}
         />
+        <Select
+          aria-label="Sắp xếp hồ sơ"
+          value={sortOption}
+          onChange={(value) => {
+            setSortOption(value);
+            setPageIndex(1);
+          }}
+          options={[
+            { value: "priority", label: "Sắp xếp: Ưu tiên & SLA" },
+            { value: "createdAt:desc", label: "Mới nộp nhất" },
+            { value: "createdAt:asc", label: "Cũ nhất trước" },
+            { value: "reviewDueAt:asc", label: "Sắp hết hạn SLA" },
+            { value: "simPhoneNumber:asc", label: "Số SIM (A → Z)" },
+            { value: "tradeCode:asc", label: "Mã giao dịch (A → Z)" },
+          ]}
+        />
         <div className={styles.toolbarHint}>
           {view === "inbox"
             ? "Phím ↑ / ↓ chuyển nhanh hồ sơ · Sidebar đã tự thu gọn cho vùng xem ảnh"
@@ -1536,6 +1580,13 @@ export default function AdminTransferReviewTab() {
                       )}
 
                       <h3>Tiến trình chuyển nhượng</h3>
+                      {holdTicketId && (
+                        <Alert type="warning" showIcon title="Giao dịch đang tạm giữ do khiếu nại"
+                          description={<Link href={`/admin?tab=disputes&ticketId=${encodeURIComponent(holdTicketId)}`}>Xem hồ sơ khiếu nại</Link>} />
+                      )}
+                      {selected.status === "rejected" && selected.reason && (
+                        <Alert type="warning" title="Cần nộp lại bằng chứng" description={selected.reason} />
+                      )}
                       <ol className={styles.stages}>
                         <li className={selected.hasApprovedSeller ? styles.done : styles.current}>
                           <strong>Hồ sơ bên bán</strong>
@@ -1562,7 +1613,7 @@ export default function AdminTransferReviewTab() {
                         <li className={stage3Done ? styles.done : ""}>
                           <strong>Hoàn tất &amp; giải ngân</strong>
                           <span>
-                            {stage3Done ? "Đã hoàn tất & giải ngân" : "Sau khi duyệt hồ sơ bên mua"}
+                            {stage3Done ? "Đã hoàn tất & giải ngân" : holdTicketId ? "Chờ xử lý khiếu nại" : "Sau khi duyệt hồ sơ bên mua"}
                           </span>
                         </li>
                       </ol>
@@ -1707,7 +1758,7 @@ export default function AdminTransferReviewTab() {
                             <Button
                               type="primary"
                               loading={submitting}
-                              disabled={selected.party === "buyer" && !selected.hasApprovedSeller}
+                              disabled={!!holdTicketId || (selected.party === "buyer" && !selected.hasApprovedSeller)}
                               onClick={approve}
                             >
                               Phê duyệt

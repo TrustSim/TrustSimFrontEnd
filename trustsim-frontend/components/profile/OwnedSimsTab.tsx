@@ -510,8 +510,8 @@ export default function OwnedSimsTab({
       setAddSimCooldown(res.cooldownSeconds || 60);
       setAddSimStep(2);
       addToast({
-        type: "success",
-        title: "Đã gửi mã OTP qua SMS",
+        type: res.isDemoFallback ? "info" : "success",
+        title: res.isDemoFallback ? "Mã OTP dùng cho demo" : "Đã gửi mã OTP qua SMS",
         message: res.message || `Mã OTP đã được gửi tới số SIM ${formatPhoneNumber(cleanNumber)}. Vui lòng kiểm tra tin nhắn.`,
       });
     } catch (err: any) {

@@ -37,7 +37,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { disputeService } from "@/services/disputeService";
+import { createDisputeRequestId, disputeService } from "@/services/disputeService";
 import { userService } from "@/services/userService";
 import { authService } from "@/services/authService";
 import { notificationHubService } from "@/services/notificationHubService";
@@ -45,6 +45,8 @@ import { NotificationTypeEnum } from "@/services/notificationService";
 import { AdminDataTable } from "@/components/admin/AdminDataPrimitives";
 import { RightDrawer, DrawerBody } from "@/components/ui/RightDrawer";
 import styles from "@/components/admin/AdminTransferReviewTab.module.css";
+import softStyles from "./SoftCloudDetail.module.css";
+import { DisputeCaseActions, DisputeCaseStatus } from "./DisputeCaseActions";
 import type {
   DisputeEligibility,
   DisputeEvent,
@@ -61,7 +63,7 @@ const statusLabels: Record<string, string> = {
   INVESTIGATING: "Đang xác minh",
   RESOLVED_FAVOR_BUYER: "Có lợi người mua",
   RESOLVED_FAVOR_SELLER: "Có lợi người bán",
-  REJECTED: "Chưa đủ cơ sở",
+  REJECTED: "Từ chối khiếu nại",
 };
 
 const eventLabels: Record<string, string> = {
@@ -73,6 +75,7 @@ const eventLabels: Record<string, string> = {
   PRIORITY_CHANGED: "Thay đổi ưu tiên",
   NOTE_ADDED: "Ghi chú nội bộ",
   EVIDENCE_ADDED: "Bổ sung bằng chứng",
+  EVIDENCE_REQUESTED: "Yêu cầu bổ sung bằng chứng",
   RESOLVED: "Ghi kết luận",
   REJECTED: "Bác phản ánh",
   HOLD_CREATED: "Tạm dừng giao dịch",
@@ -564,14 +567,18 @@ export function TradeDisputePanel({ tradeId }: { tradeId: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const key = useRef<string | null>(null);
-  const requestKey = () => (key.current ??= crypto.randomUUID());
+  const requestKey = () => (key.current ??= createDisputeRequestId());
 
   return (
-    <section className="dispute-workspace space-y-4 rounded-xl border border-slate-200 bg-white p-5 text-slate-800">
-      <h2 className="text-lg font-semibold text-[#001743]">Phản ánh về giao dịch</h2>
-      <p className="text-sm text-slate-600">
-        Bạn có thể gửi phản ánh khi nghi ngờ có vấn đề. Hai bên cùng theo dõi và bổ sung bằng chứng trong hồ sơ.
-      </p>
+    <section className={`dispute-workspace ${softStyles.sheet}`} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div>
+        <h2 style={{ fontSize: 17, fontWeight: 700, color: "#001743", margin: 0, letterSpacing: "-0.02em" }}>
+          Phản ánh về giao dịch
+        </h2>
+        <p style={{ fontSize: 13, color: "#4c566b", margin: "4px 0 0" }}>
+          Bạn có thể gửi phản ánh khi nghi ngờ có vấn đề. Hai bên cùng theo dõi và bổ sung bằng chứng trong hồ sơ.
+        </p>
+      </div>
       {(error || message) && (
         <Alert
           role="alert"
@@ -666,10 +673,12 @@ export function TradeDisputePanel({ tradeId }: { tradeId: string }) {
 export function DisputeDetails({
   id,
   staff = false,
+  standalone = false,
   onMutated,
 }: {
   id: string;
   staff?: boolean;
+  standalone?: boolean;
   onMutated?: () => void;
 }) {
   const [eventPage, setEventPage] = useState(1);
@@ -702,7 +711,7 @@ export function DisputeDetails({
 
   useEffect(() => {
     if (!staff) return;
-    openId.current ??= crypto.randomUUID();
+    openId.current ??= createDisputeRequestId();
     void disputeService.open(id, openId.current).catch(() => {});
   }, [id, staff]);
 
@@ -760,6 +769,395 @@ export function DisputeDetails({
   const d = data.ticket;
   const c = d.capabilities;
 
+  const userStatusLabel =
+    d.status === "OPEN"
+      ? "Đã tiếp nhận"
+      : d.status === "INVESTIGATING"
+        ? "Đang xác minh"
+        : d.status === "REJECTED"
+          ? "Đã đóng · Không chấp nhận"
+          : statusLabels[d.status] || "Đã có kết luận";
+  const statusDotClass =
+    d.status === "INVESTIGATING"
+      ? softStyles.dotWarn
+      : d.status === "REJECTED"
+        ? softStyles.dotDanger
+        : d.status === "OPEN"
+          ? ""
+          : softStyles.dotOk;
+
+  const staffActionBar = (c.canClaim ||
+    c.canResolve ||
+    c.canAddNote ||
+    c.canReassign ||
+    c.canUnassign ||
+    c.canSetPriority ||
+    d.hold?.canResume) && (
+    <Space wrap>
+      {c.canClaim && (
+        <Button type="primary" loading={busy} onClick={() => void change("claim")}>
+          Nhận xử lý
+        </Button>
+      )}
+      {c.canResolve && (
+        <Button type="primary" onClick={() => { setAction("resolve"); setReason(""); }}>
+          Ghi kết luận
+        </Button>
+      )}
+      {c.canAddNote && (
+        <Button onClick={() => { setAction("notes"); setReason(""); }}>
+          Ghi chú nội bộ
+        </Button>
+      )}
+      {c.canReassign && (
+        <Button onClick={() => { setAction("reassign"); setReason(""); void searchStaff(); }}>
+          Chuyển người xử lý
+        </Button>
+      )}
+      {c.canUnassign && (
+        <Button onClick={() => { setAction("unassign"); setReason(""); }}>
+          Bỏ phân công
+        </Button>
+      )}
+      {c.canSetPriority && (
+        <Button onClick={() => { setAction("priority"); setReason(""); }}>
+          {d.isPriority ? "Bỏ ưu tiên" : "Đánh dấu ưu tiên"}
+        </Button>
+      )}
+      {d.hold?.canResume && (
+        <Button onClick={() => { setAction("resume"); setReason(""); }}>
+          Tiếp tục giao dịch
+        </Button>
+      )}
+    </Space>
+  );
+
+  const evidenceUploadControl = c.canAddEvidence && (
+    <EvidenceUpload
+      tradeId={d.tradeTransactionId}
+      disabled={busy}
+      onUploaded={async (ids) => {
+        try {
+          const signature = [...ids].sort().join(",");
+          if (attachment.current?.assets !== signature) {
+            attachment.current = { assets: signature, key: createDisputeRequestId() };
+          }
+          await disputeService.attach(id, {
+            expectedVersion: d.version,
+            requestId: attachment.current.key,
+            assetIds: ids,
+          });
+          await refresh();
+          onMutated?.();
+        } catch (e) {
+          await refresh();
+          throw e;
+        }
+      }}
+    />
+  );
+
+  const actionModal = (
+    <Modal
+      className="dispute-workspace"
+      styles={{ container: { background: "var(--admin-surface, #fff)" } }}
+      open={!!action}
+      title={
+        action === "resolve"
+          ? "Ghi kết luận hồ sơ"
+          : action === "resume"
+            ? "Tiếp tục giao dịch"
+            : "Cập nhật xử lý hồ sơ"
+      }
+      onCancel={() => setAction(undefined)}
+      confirmLoading={busy}
+      okText="Xác nhận"
+      cancelText="Đóng"
+      okButtonProps={{
+        disabled:
+          reason.trim().length < (action === "resolve" ? 10 : 1) ||
+          (action === "reassign" && !assignee),
+      }}
+      onOk={async () => {
+        setBusy(true);
+        setMessage("");
+        try {
+          if (action === "resolve") {
+            await disputeService.resolveDispute(id, {
+              expectedVersion: d.version,
+              resolutionStatus: outcome,
+              resolutionNotes: reason,
+            });
+          } else if (action === "resume" && d.hold) {
+            await disputeService.resume(d.hold, reason);
+          } else if (action) {
+            await disputeService.mutate(id, action, {
+              expectedVersion: d.version,
+              reason,
+              assigneeUserId: assignee,
+              isPriority: !d.isPriority,
+              requestId: createDisputeRequestId(),
+            });
+          }
+          setAction(undefined);
+          setReason("");
+          await refresh();
+          onMutated?.();
+        } catch (e) {
+          setMessage(errorMessage(e));
+          await refresh();
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Form layout="vertical">
+        {action === "resolve" && (
+          <Form.Item label="Kết quả">
+            <Select
+              value={outcome}
+              onChange={setOutcome}
+              options={["RESOLVED_FAVOR_BUYER", "RESOLVED_FAVOR_SELLER", "REJECTED"].map(
+                (value) => ({ value, label: statusLabels[value] })
+              )}
+            />
+          </Form.Item>
+        )}
+        {action === "reassign" && (
+          <Form.Item label="Nhân viên tiếp nhận">
+            <Select
+              showSearch
+              filterOption={false}
+              onSearch={(v) => void searchStaff(v)}
+              options={candidates}
+              value={assignee}
+              onChange={setAssignee}
+            />
+          </Form.Item>
+        )}
+        <Form.Item
+          label={
+            action === "resolve"
+              ? "Kết luận công khai cho hai bên"
+              : action === "notes"
+                ? "Ghi chú chỉ nhân viên thấy"
+                : "Lý do"
+          }
+        >
+          <Input.TextArea
+            value={reason}
+            rows={5}
+            maxLength={action === "notes" || action === "resolve" ? 2000 : 500}
+            showCount
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </Form.Item>
+        {message && <Alert role="alert" type="warning" title={message} />}
+      </Form>
+    </Modal>
+  );
+
+  if (standalone) {
+    return (
+      <article className="dispute-workspace">
+        <div className={softStyles.crumbRow}>
+          <Link href="/disputes" className={softStyles.crumbLink}>
+            ← Hồ sơ phản ánh của bạn
+          </Link>
+          <div className={softStyles.crumbActions}>
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className={softStyles.btnGhost}
+            >
+              <RefreshCw size={14} />
+              <span>Làm mới</span>
+            </button>
+          </div>
+        </div>
+
+        <div className={softStyles.pageHead}>
+          <div>
+            <h1 className={softStyles.pageTitle}>
+              Hồ sơ phản ánh {d.tradeTransactionCode ? `#${d.tradeTransactionCode}` : ""}
+            </h1>
+            <p className={`${softStyles.pageSubtitle} ${softStyles.num}`}>
+              Mở lúc {formatTime(d.createdDate)} · {categoryLabelMap[d.category] || d.category}
+              {d.isPriority ? " · Ưu tiên" : ""}
+              {d.isOverdue ? " · Quá hạn SLA" : ""}
+            </p>
+          </div>
+          <span className={`${softStyles.statusPill} ${softStyles.statusPillBoxed}`}>
+            <span className={`${softStyles.dot} ${statusDotClass}`} />
+            {userStatusLabel}
+          </span>
+        </div>
+
+        {(error || message) && (
+          <div role="alert" className={`${softStyles.callout} ${softStyles.calloutWarn}`}>
+            {message || error}
+          </div>
+        )}
+
+        <div className={softStyles.splitLayout}>
+          <div className={softStyles.mainColumn}>
+            <section className={softStyles.sheet}>
+              <DisputeCaseStatus ticket={d} />
+              {d.hold?.isActive && (
+                <div className={`${softStyles.callout} ${softStyles.calloutWarn}`}>
+                  <strong>Giao dịch đang tạm giữ tiền ký quỹ.</strong> Việc hoàn tất và xử lý tiền của giao dịch đang được giữ lại trong quá trình xác minh. Kết luận hồ sơ không đồng nghĩa đã hoàn tiền hoặc giải ngân.
+                </div>
+              )}
+
+              {d.adminResolutionNotes && (
+                <div className={`${softStyles.callout} ${softStyles.calloutOk}`}>
+                  <strong>Kết luận xử lý ({formatTime(d.resolvedAt)}):</strong>{" "}
+                  <span style={{ whiteSpace: "pre-wrap" }}>{d.adminResolutionNotes}</span>
+                </div>
+              )}
+
+              {staffActionBar && (
+                <div style={{ marginBottom: 20, paddingBottom: 16, borderBottom: "1px solid rgba(0,23,67,0.085)" }}>
+                  {staffActionBar}
+                </div>
+              )}
+
+              <div className={softStyles.sectionKicker}>Nội dung phản ánh</div>
+              <p
+                style={{
+                  margin: "0 0 22px",
+                  fontSize: 14,
+                  lineHeight: 1.65,
+                  color: "#0b1630",
+                  whiteSpace: "pre-wrap",
+                }}
+              >
+                {d.reason}
+              </p>
+
+              <div className={softStyles.sectionKicker}>
+                Bằng chứng đính kèm ({d.proofs?.length || 0}/10)
+              </div>
+              {d.proofs?.length ? (
+                <Space wrap style={{ marginBottom: c.canAddEvidence ? 14 : 0 }}>
+                  {d.proofs.map((p) => (
+                    <EvidenceButton
+                      key={p.id}
+                      ticketId={id}
+                      assetId={p.id}
+                      label={`${p.fileName} · ${formatTime(p.uploadedAtUtc)}`}
+                    />
+                  ))}
+                </Space>
+              ) : (
+                <p style={{ margin: "0 0 12px", fontSize: 13, color: "#768299" }}>
+                  Chưa có ảnh bằng chứng nào được tải lên.
+                </p>
+              )}
+
+              {evidenceUploadControl && (
+                <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid rgba(0,23,67,0.085)" }}>
+                  {evidenceUploadControl}
+                </div>
+              )}
+            </section>
+
+            <section className={softStyles.sheet}>
+              <div className={softStyles.sectionKicker} style={{ marginBottom: 16 }}>
+                Diễn biến hồ sơ
+              </div>
+              {data.events.items.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 13, color: "#768299" }}>
+                  Chưa ghi nhận mốc xử lý nào.
+                </p>
+              ) : (
+                <ul className={softStyles.timeline}>
+                  {data.events.items.map((e: DisputeEvent) => (
+                    <li key={e.id} className={softStyles.timelineItem}>
+                      <div className={softStyles.tlTime}>
+                        {formatTime(e.occurredAtUtc)}
+                        {e.actorDisplayName ? ` · ${e.actorDisplayName}` : ""}
+                        {e.isInternal ? " · Nội bộ" : ""}
+                      </div>
+                      <div className={softStyles.tlTitle}>
+                        {eventLabels[e.action] || e.action}
+                      </div>
+                      {e.reason && <p className={softStyles.tlDesc}>{e.reason}</p>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {data.events.totalCount > 20 && (
+                <Pagination
+                  size="small"
+                  className="mt-4"
+                  current={eventPage}
+                  pageSize={20}
+                  total={data.events.totalCount}
+                  onChange={setEventPage}
+                  showSizeChanger={false}
+                />
+              )}
+            </section>
+          </div>
+
+          <aside className={softStyles.lightRail}>
+            <div className={softStyles.sectionKicker} style={{ marginBottom: 0 }}>
+              Thông tin hồ sơ
+            </div>
+            <div className={softStyles.ledger}>
+              <div className={softStyles.ledgerRow}>
+                <span className={softStyles.ledgerKey}>Mã giao dịch</span>
+                <span className={softStyles.ledgerVal}>{d.tradeTransactionCode || "—"}</span>
+              </div>
+              <div className={softStyles.ledgerRow}>
+                <span className={softStyles.ledgerKey}>Loại vấn đề</span>
+                <span className={softStyles.ledgerVal}>
+                  {categoryLabelMap[d.category] || d.category}
+                </span>
+              </div>
+              <div className={softStyles.ledgerRow}>
+                <span className={softStyles.ledgerKey}>Người gửi</span>
+                <span className={softStyles.ledgerVal}>{d.complainantName || "—"}</span>
+              </div>
+              <div className={softStyles.ledgerRow}>
+                <span className={softStyles.ledgerKey}>Phụ trách</span>
+                <span className={softStyles.ledgerVal}>
+                  {d.assignedToDisplayName || "Chờ phân công"}
+                </span>
+              </div>
+              <div className={`${softStyles.ledgerRow} ${softStyles.ledgerRowLast}`}>
+                <span className={softStyles.ledgerKey}>Hạn phản hồi</span>
+                <span className={softStyles.ledgerVal}>{formatTime(d.reviewDueAt)}</span>
+              </div>
+            </div>
+
+            {d.tradeTransactionId && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <Link
+                  href={`/trades/${d.tradeTransactionId}`}
+                  className={softStyles.btnPrimary}
+                  style={{ width: "100%" }}
+                >
+                  Xem chi tiết giao dịch
+                </Link>
+                <Link
+                  href={`/trades/${d.tradeTransactionId}/documents/contract`}
+                  className={softStyles.btnGhost}
+                  style={{ width: "100%" }}
+                >
+                  Xem hợp đồng chuyển nhượng
+                </Link>
+              </div>
+            )}
+          </aside>
+        </div>
+
+        {actionModal}
+      </article>
+    );
+  }
+
   return (
     <article className="dispute-workspace space-y-5 text-[#001743]">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -798,43 +1196,7 @@ export function DisputeDetails({
           {d.reason}
         </p>
       </section>
-      <Space wrap>
-        {c.canClaim && (
-          <Button type="primary" loading={busy} onClick={() => void change("claim")}>
-            Nhận xử lý
-          </Button>
-        )}
-        {c.canResolve && (
-          <Button type="primary" onClick={() => { setAction("resolve"); setReason(""); }}>
-            Ghi kết luận
-          </Button>
-        )}
-        {c.canAddNote && (
-          <Button onClick={() => { setAction("notes"); setReason(""); }}>
-            Ghi chú nội bộ
-          </Button>
-        )}
-        {c.canReassign && (
-          <Button onClick={() => { setAction("reassign"); setReason(""); void searchStaff(); }}>
-            Chuyển người xử lý
-          </Button>
-        )}
-        {c.canUnassign && (
-          <Button onClick={() => { setAction("unassign"); setReason(""); }}>
-            Bỏ phân công
-          </Button>
-        )}
-        {c.canSetPriority && (
-          <Button onClick={() => { setAction("priority"); setReason(""); }}>
-            {d.isPriority ? "Bỏ ưu tiên" : "Đánh dấu ưu tiên"}
-          </Button>
-        )}
-        {d.hold?.canResume && (
-          <Button onClick={() => { setAction("resume"); setReason(""); }}>
-            Tiếp tục giao dịch
-          </Button>
-        )}
-      </Space>
+      {staffActionBar}
       {d.adminResolutionNotes && (
         <section className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3.5">
           <h2 className="text-sm font-semibold text-emerald-900 m-0">
@@ -845,6 +1207,10 @@ export function DisputeDetails({
           </p>
         </section>
       )}
+      <DisputeCaseStatus ticket={d} />
+      {staff && <DisputeCaseActions key={d.id} ticket={d}
+        admin={authService.getUser()?.role?.toUpperCase() === "ADMIN"}
+        onChanged={() => { void refresh(); onMutated?.(); }} />}
       <section className="space-y-3">
         <h2 className="text-sm font-semibold">Bằng chứng ({d.proofs?.length || 0}/10)</h2>
         <Space wrap>
@@ -857,30 +1223,7 @@ export function DisputeDetails({
             />
           ))}
         </Space>
-        {c.canAddEvidence && (
-          <EvidenceUpload
-            tradeId={d.tradeTransactionId}
-            disabled={busy}
-            onUploaded={async (ids) => {
-              try {
-                const signature = [...ids].sort().join(",");
-                if (attachment.current?.assets !== signature) {
-                  attachment.current = { assets: signature, key: crypto.randomUUID() };
-                }
-                await disputeService.attach(id, {
-                  expectedVersion: d.version,
-                  requestId: attachment.current.key,
-                  assetIds: ids,
-                });
-                await refresh();
-                onMutated?.();
-              } catch (e) {
-                await refresh();
-                throw e;
-              }
-            }}
-          />
-        )}
+        {evidenceUploadControl}
       </section>
       <section>
         <h2 className="mb-3 text-sm font-semibold">Lịch sử xử lý</h2>
@@ -912,103 +1255,7 @@ export function DisputeDetails({
         />
       </section>
 
-      <Modal
-        className="dispute-workspace"
-        styles={{ container: { background: "var(--admin-surface, #fff)" } }}
-        open={!!action}
-        title={
-          action === "resolve"
-            ? "Ghi kết luận hồ sơ"
-            : action === "resume"
-              ? "Tiếp tục giao dịch"
-              : "Cập nhật xử lý hồ sơ"
-        }
-        onCancel={() => setAction(undefined)}
-        confirmLoading={busy}
-        okText="Xác nhận"
-        cancelText="Đóng"
-        okButtonProps={{
-          disabled:
-            reason.trim().length < (action === "resolve" ? 10 : 1) ||
-            (action === "reassign" && !assignee),
-        }}
-        onOk={async () => {
-          setBusy(true);
-          setMessage("");
-          try {
-            if (action === "resolve") {
-              await disputeService.resolveDispute(id, {
-                expectedVersion: d.version,
-                resolutionStatus: outcome,
-                resolutionNotes: reason,
-              });
-            } else if (action === "resume" && d.hold) {
-              await disputeService.resume(d.hold, reason);
-            } else if (action) {
-              await disputeService.mutate(id, action, {
-                expectedVersion: d.version,
-                reason,
-                assigneeUserId: assignee,
-                isPriority: !d.isPriority,
-                requestId: crypto.randomUUID(),
-              });
-            }
-            setAction(undefined);
-            setReason("");
-            await refresh();
-            onMutated?.();
-          } catch (e) {
-            setMessage(errorMessage(e));
-            await refresh();
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <Form layout="vertical">
-          {action === "resolve" && (
-            <Form.Item label="Kết quả">
-              <Select
-                value={outcome}
-                onChange={setOutcome}
-                options={["RESOLVED_FAVOR_BUYER", "RESOLVED_FAVOR_SELLER", "REJECTED"].map(
-                  (value) => ({ value, label: statusLabels[value] })
-                )}
-              />
-            </Form.Item>
-          )}
-          {action === "reassign" && (
-            <Form.Item label="Nhân viên tiếp nhận">
-              <Select
-                showSearch
-                filterOption={false}
-                onSearch={(v) => void searchStaff(v)}
-                options={candidates}
-                value={assignee}
-                onChange={setAssignee}
-              />
-            </Form.Item>
-          )}
-          <Form.Item
-            label={
-              action === "resolve"
-                ? "Kết luận công khai cho hai bên"
-                : action === "notes"
-                  ? "Ghi chú chỉ nhân viên thấy"
-                  : "Lý do"
-            }
-          >
-            <Input.TextArea
-              value={reason}
-              rows={5}
-              maxLength={action === "notes" || action === "resolve" ? 2000 : 500}
-              showCount
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </Form.Item>
-          {message && <Alert role="alert" type="warning" title={message} />}
-        </Form>
-      </Modal>
+      {actionModal}
     </article>
   );
 }
@@ -1017,15 +1264,16 @@ export function DisputeDetails({
  * Màn quản trị Khiếu nại đồng bộ bố cục Workbench 3 cột, KPI, bộ lọc và trình xem bằng chứng
  * theo mẫu màn Kiểm duyệt chuyển nhượng (AdminTransferReviewTab).
  */
-export function DisputeQueue() {
+export function DisputeQueue({ initialTicketId }: { initialTicketId?: string } = {}) {
   const isAdmin = authService.getUser()?.role?.toUpperCase() === "ADMIN";
   const [view, setView] = useState("UNASSIGNED");
   const [displayMode, setDisplayMode] = useState<"workbench" | "list">("workbench");
   const [page, setPage] = useState(1);
   const [keyword, setKeyword] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const [sortOption, setSortOption] = useState<string>("priority");
   const [selectedId, setSelectedId] = useState<string>("");
-  const [drawerTicketId, setDrawerTicketId] = useState<string | undefined>(undefined);
+  const [drawerTicketId, setDrawerTicketId] = useState<string | undefined>(initialTicketId);
   const [rightTab, setRightTab] = useState<"detail" | "history">("detail");
   const [eventPage, setEventPage] = useState(1);
 
@@ -1049,10 +1297,14 @@ export function DisputeQueue() {
   const [exporting, setExporting] = useState(false);
   const openedRef = useRef<Set<string>>(new Set());
 
-  const loadQueue = useCallback(
-    () => (view === "HOLDS" ? disputeService.holds(page) : disputeService.queue(view, page, keyword)),
-    [view, page, keyword]
-  );
+  const loadQueue = useCallback(() => {
+    if (view === "HOLDS") return disputeService.holds(page);
+    const [sortBy, sortOrder] =
+      sortOption === "priority"
+        ? [undefined, undefined]
+        : (sortOption.split(":") as [string, "Asc" | "Desc"]);
+    return disputeService.queue(view, page, keyword, sortBy, sortOrder);
+  }, [view, page, keyword, sortOption]);
   const { data, error, refresh } = useLiveQuery<PagedResult<DisputeTicketDto> | PagedResult<DisputeHold>>(
     loadQueue,
     10000
@@ -1116,7 +1368,7 @@ export function DisputeQueue() {
   useEffect(() => {
     if (!selectedId || view === "HOLDS" || openedRef.current.has(selectedId)) return;
     openedRef.current.add(selectedId);
-    void disputeService.open(selectedId, crypto.randomUUID()).catch(() => {});
+    void disputeService.open(selectedId, createDisputeRequestId()).catch(() => {});
   }, [selectedId, view]);
 
   // Realtime SignalR sync
@@ -1171,7 +1423,10 @@ export function DisputeQueue() {
     { value: "OVERDUE", label: "Quá hạn SLA (OVERDUE)" },
     { value: "PRIORITY", label: "Cần ưu tiên (PRIORITY)" },
     { value: "HISTORY", label: "Tất cả hồ sơ (HISTORY)" },
-    ...(isAdmin ? [{ value: "HOLDS", label: "Giao dịch đang tạm giữ (HOLDS)" }] : []),
+    ...(isAdmin ? [
+      { value: "SETTLEMENT", label: "Chờ xử lý ký quỹ" },
+      { value: "HOLDS", label: "Giao dịch đang tạm giữ (HOLDS)" },
+    ] : []),
   ];
 
   return (
@@ -1302,6 +1557,24 @@ export function DisputeQueue() {
             setView(v);
             setPage(1);
           }}
+        />
+        <Select
+          aria-label="Sắp xếp hồ sơ khiếu nại"
+          disabled={view === "HOLDS"}
+          value={sortOption}
+          onChange={(v) => {
+            setSortOption(v);
+            setPage(1);
+          }}
+          options={[
+            { value: "priority", label: "Sắp xếp: Ưu tiên & SLA" },
+            { value: "CreatedDate:Desc", label: "Mới gửi nhất" },
+            { value: "CreatedDate:Asc", label: "Cũ nhất trước" },
+            { value: "ReviewDueAt:Asc", label: "Sắp hết hạn SLA" },
+            { value: "UpdatedAt:Desc", label: "Cập nhật gần nhất" },
+            { value: "Status:Asc", label: "Theo trạng thái" },
+            { value: "TradeTransactionId:Asc", label: "Mã giao dịch (A → Z)" },
+          ]}
         />
         <div className={styles.toolbarHint}>
           Hiển thị <strong>{data?.items?.length ?? 0}</strong> / {data?.totalCount ?? 0} hồ sơ
@@ -1615,6 +1888,9 @@ export function DisputeQueue() {
                     )}
                   </dl>
 
+                  <DisputeCaseStatus ticket={activeTicket} />
+                  <DisputeCaseActions key={activeTicket.id} ticket={activeTicket} admin={isAdmin}
+                    onChanged={() => { void refresh(); void refreshDetail(); void loadKpis(); }} />
                   {activeTicket.capabilities.canAddEvidence && (
                     <EvidenceUpload
                       tradeId={activeTicket.tradeTransactionId}
@@ -1622,7 +1898,7 @@ export function DisputeQueue() {
                       onUploaded={async (ids) => {
                         await disputeService.attach(activeTicket.id, {
                           expectedVersion: activeTicket.version,
-                          requestId: crypto.randomUUID(),
+                          requestId: createDisputeRequestId(),
                           assetIds: ids,
                         });
                         await Promise.all([refresh(), refreshDetail()]);
@@ -1797,6 +2073,7 @@ export function DisputeQueue() {
                 resolutionStatus: outcome,
                 resolutionNotes: reason,
               });
+              setDrawerTicketId(activeTicket.id);
             } else if (action === "resume" && activeTicket.hold) {
               await disputeService.resume(activeTicket.hold, reason);
             } else if (action) {
