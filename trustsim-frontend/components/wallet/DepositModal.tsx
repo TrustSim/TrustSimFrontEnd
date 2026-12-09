@@ -128,7 +128,7 @@ function DepositModalContent({
     if (availableBalance !== undefined) return;
     let active = true;
     walletService
-      .getMyWallet()
+      .getMyWallet({ includeDemoDeposits: false })
       .then((w) => {
         if (active && typeof w.availableBalance === "number") {
           setWalletBalance(w.availableBalance);

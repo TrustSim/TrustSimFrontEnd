@@ -1,7 +1,7 @@
 /* Hallmark · genre: modern-minimal · style: Clean High-Trust Banking & AI Valuation · role: quick-ai-valuation-modal */
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import {
   X,
@@ -23,7 +23,14 @@ import {
   CheckCircle2,
   ExternalLink,
 } from "lucide-react";
-import { aiValuationService, SimValuationDto } from "@/services/aiValuationService";
+import {
+  aiValuationService,
+  clearActiveBackgroundValuationJob,
+  dispatchBackgroundValuationStart,
+  saveActiveBackgroundValuationJob,
+  SimValuationDto,
+} from "@/services/aiValuationService";
+import ValuationProgressSteps from "./ValuationProgressSteps";
 import {
   getMySims,
   formatPhoneNumber,
@@ -77,6 +84,20 @@ export default function QuickAiValuationModal({
   const [result, setResult] = useState<SimValuationDto | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [showDetail, setShowDetail] = useState(false);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [currentStep, setCurrentStep] = useState<number>(1);
+  const [progressMessage, setProgressMessage] = useState<string>("Đang khởi tạo phiên định giá 5 bước (SSE)...");
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const activeJobRef = useRef<{ jobId: string; phone: string; simNumberId?: string; step: number; message: string } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      streamAbortRef.current?.abort();
+    }
+    return () => {
+      streamAbortRef.current?.abort();
+    };
+  }, [isOpen]);
 
   const isAuthenticated = authService.isAuthenticated();
 
@@ -155,20 +176,140 @@ export default function QuickAiValuationModal({
 
   if (!isOpen) return null;
 
-  // ─── 3. Hàm kích hoạt thẩm định giá ───
-  const handleValuate = async (targetPhone?: string) => {
+  // ─── 3. Hàm kích hoạt thẩm định giá (SSE 5 bước + hỗ trợ thu gọn chạy nền) ───
+  const handleCloseWithBackground = () => {
+    const active = activeJobRef.current;
+    if (loading && active?.jobId) {
+      streamAbortRef.current?.abort();
+      dispatchBackgroundValuationStart({
+        jobId: active.jobId,
+        phoneNumber: active.phone,
+        simNumberId: active.simNumberId,
+        currentStep: active.step || 1,
+        totalSteps: 5,
+        statusMessage: active.message || "Đang thẩm định SIM ở chế độ nền...",
+        startedAt: Date.now(),
+      });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("trustsim_toast", {
+            detail: {
+              type: "info",
+              title: `Đang định giá SIM ${formatPhoneNumber(active.phone)} chạy nền`,
+              message: "Bạn có thể chuyển sang trang khác. Hệ thống sẽ thông báo ngay khi hoàn tất!",
+              duration: 5500,
+            },
+          })
+        );
+      }
+      setLoading(false);
+      activeJobRef.current = null;
+      setActiveJobId(null);
+    }
+    onClose();
+  };
+
+  const handleValuate = async (targetPhone?: string, targetSimId?: string) => {
     const rawNumber = (targetPhone || phoneNumber).replace(/\D/g, "");
     if (!rawNumber || rawNumber.length < 9 || rawNumber.length > 11) {
       setErrorMsg("Vui lòng nhập số điện thoại hợp lệ (10 chữ số).");
       return;
     }
 
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+
+    streamAbortRef.current?.abort();
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
+    const resolvedSimId =
+      targetSimId ||
+      (selectedSim?.phoneNumber.replace(/\D/g, "") === rawNumber ? selectedSim.id : undefined) ||
+      initialSimId;
+
     setLoading(true);
+    setResult(null);
     setErrorMsg("");
+    setCurrentStep(1);
+    setProgressMessage("Đang khởi tạo phiên định giá 5 bước (SSE)...");
+    setActiveJobId(null);
+    activeJobRef.current = null;
+    let startedJobId: string | undefined;
+
     try {
-      const data = await aiValuationService.estimatePrice({ phoneNumber: rawNumber });
+      let data = await aiValuationService.streamEstimatePrice(
+        { phoneNumber: rawNumber, simNumberId: resolvedSimId },
+        {
+          onJobStarted: (jobId) => {
+            startedJobId = jobId;
+            setActiveJobId(jobId);
+            activeJobRef.current = {
+              jobId,
+              phone: rawNumber,
+              simNumberId: resolvedSimId,
+              step: 1,
+              message: "Đang thẩm định...",
+            };
+            saveActiveBackgroundValuationJob({
+              jobId,
+              phoneNumber: rawNumber,
+              simNumberId: resolvedSimId,
+              currentStep: 1,
+              totalSteps: 5,
+              statusMessage: "Đang thẩm định...",
+              startedAt: Date.now(),
+            });
+          },
+          onEvent: (ev) => {
+            const nextStep = ev.step || 1;
+            const nextMsg = ev.message || "Đang xử lý...";
+            setCurrentStep(nextStep);
+            setProgressMessage(nextMsg);
+            if (ev.jobId) {
+              startedJobId = ev.jobId;
+              setActiveJobId(ev.jobId);
+              activeJobRef.current = {
+                jobId: ev.jobId,
+                phone: rawNumber,
+                simNumberId: resolvedSimId,
+                step: nextStep,
+                message: nextMsg,
+              };
+              saveActiveBackgroundValuationJob({
+                jobId: ev.jobId,
+                phoneNumber: rawNumber,
+                simNumberId: resolvedSimId,
+                currentStep: nextStep,
+                totalSteps: ev.totalSteps || 5,
+                statusMessage: nextMsg,
+                startedAt: Date.now(),
+              });
+            }
+          },
+        },
+        controller.signal
+      );
+
+      if (!data) {
+        data = await aiValuationService.estimatePrice({
+          phoneNumber: rawNumber,
+          simNumberId: resolvedSimId,
+        });
+      }
+
+      clearActiveBackgroundValuationJob(startedJobId);
+      activeJobRef.current = null;
+      setActiveJobId(null);
       setResult(data);
     } catch (err: any) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      clearActiveBackgroundValuationJob(startedJobId);
+      activeJobRef.current = null;
+      setActiveJobId(null);
       setErrorMsg(
         err.message ||
           "Hệ thống chưa thể thẩm định số SIM này lúc này. Quý khách vui lòng thử lại sau."
@@ -182,7 +323,7 @@ export default function QuickAiValuationModal({
   const handleSelectFromInventory = (sim: MySimItemDto) => {
     setSelectedSim(sim);
     setPhoneNumber(sim.phoneNumber);
-    handleValuate(sim.phoneNumber);
+    handleValuate(sim.phoneNumber, sim.id);
   };
 
   // Chọn mẫu tra nhanh
@@ -219,7 +360,7 @@ export default function QuickAiValuationModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseWithBackground}
             className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
             aria-label="Đóng cửa sổ"
           >
@@ -469,17 +610,15 @@ export default function QuickAiValuationModal({
           </div>
         )}
 
-        {/* ═══ LOADING ANIMATION ═══ */}
+        {/* ═══ LOADING PROGRESS (SSE 5 BƯỚC + CHẠY NỀN) ═══ */}
         {loading && (
-          <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-100 space-y-3 animate-pulse">
-            <div className="w-10 h-10 border-3 border-purple-200 border-t-purple-600 rounded-full animate-spin mx-auto" />
-            <div className="space-y-1">
-              <h4 className="font-bold text-xs text-[#001743]">Hệ Thống Đang Phân Tích Cấu Trúc Số &amp; Thị Trường...</h4>
-              <p className="text-[11px] text-slate-500">
-                Đối soát quy luật dãy số, nhà mạng và lịch sử giao dịch tương đương trên sàn.
-              </p>
-            </div>
-          </div>
+          <ValuationProgressSteps
+            currentStep={currentStep}
+            statusMessage={progressMessage}
+            jobId={activeJobId}
+            onRunInBackground={handleCloseWithBackground}
+            backgroundDisabled={!activeJobId}
+          />
         )}
 
         {/* ═══ KẾT QUẢ THẨM ĐỊNH GIÁ & KIỂM SOÁT QUYỀN HÀNH ĐỘNG ═══ */}

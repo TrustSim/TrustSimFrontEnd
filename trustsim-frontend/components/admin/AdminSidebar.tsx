@@ -23,6 +23,7 @@ import {
   ScrollText,
   WalletCards,
   MessageCircle,
+  ShieldCheck,
   X,
 } from "lucide-react";
 
@@ -30,6 +31,8 @@ export interface NavItem {
   id: string;
   label: string;
   tab: string;
+  href?: string;
+  roles?: ("ADMIN" | "CONSULTANT")[];
   icon: React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
   badge?: string | number;
   badgeType?: "danger" | "warning" | "info";
@@ -60,22 +63,23 @@ export const ADMIN_NAV_SECTIONS: NavSection[] = [
     title: "Tài chính & Tài khoản",
     items: [
       { id: "transactions", label: "Giao dịch Ký quỹ", tab: "transactions", icon: CreditCard },
-      { id: "finance", label: "Dòng tiền & Doanh thu", tab: "finance", icon: WalletCards },
-      { id: "ledger", label: "Sổ cái kế toán", tab: "ledger", icon: BookOpen },
+      { id: "finance", label: "Dòng tiền & Doanh thu", tab: "finance", icon: WalletCards, roles: ["ADMIN"] },
+      { id: "ledger", label: "Sổ cái kế toán", tab: "ledger", icon: BookOpen, roles: ["ADMIN"] },
       { id: "customers", label: "Khách hàng", tab: "customers", icon: Users },
-      { id: "staff", label: "Nhân sự & Nội bộ", tab: "staff", icon: UserCheck },
+      { id: "staff", label: "Nhân sự & Nội bộ", tab: "staff", icon: UserCheck, roles: ["ADMIN"] },
     ],
   },
   {
     title: "Vận hành & An toàn",
     items: [
-      { id: "support-chat", label: "Hộp thư hỗ trợ", tab: "support-chat", icon: MessageCircle },
-      { id: "documents", label: "Tài liệu & Chính sách", tab: "documents", icon: FileText },
-      { id: "audit-logs", label: "Nhật ký kiểm toán", tab: "audit-logs", icon: ScrollText },
-      { id: "disputes", label: "Khiếu nại", tab: "disputes", icon: AlertOctagon },
       { id: "transfer-review", label: "Kiểm duyệt chuyển nhượng", tab: "transfer-review", icon: FileText },
-      { id: "anomalies", label: "Giám sát AI Fraud", tab: "anomalies", icon: Bot },
-      { id: "settings", label: "Cấu hình hệ thống", tab: "settings", icon: Settings },
+      { id: "disputes", label: "Khiếu nại", tab: "disputes", icon: AlertOctagon },
+      { id: "kyc", label: "Đối soát eKYC", tab: "kyc", href: "/admin/kyc", icon: ShieldCheck },
+      { id: "support-chat", label: "Hộp thư hỗ trợ", tab: "support-chat", icon: MessageCircle },
+      { id: "documents", label: "Tài liệu & Chính sách", tab: "documents", icon: FileText, roles: ["ADMIN"] },
+      { id: "audit-logs", label: "Nhật ký kiểm toán", tab: "audit-logs", icon: ScrollText, roles: ["ADMIN"] },
+      { id: "anomalies", label: "Giám sát AI Fraud", tab: "anomalies", icon: Bot, roles: ["ADMIN"] },
+      { id: "settings", label: "Cấu hình hệ thống", tab: "settings", icon: Settings, roles: ["ADMIN"] },
     ],
   },
 ];
@@ -84,6 +88,7 @@ interface AdminSidebarProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
   currentTab: string;
+  userRole?: string;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -92,11 +97,22 @@ export default function AdminSidebar({
   collapsed,
   onToggleCollapse,
   currentTab,
+  userRole,
   mobileOpen = false,
   onCloseMobile,
 }: AdminSidebarProps) {
   // Khi mở dạng drawer trên mobile/tablet, luôn hiển thị đầy đủ tên menu
   const isExpanded = mobileOpen || !collapsed;
+  const normalizedRole = (userRole || "").toUpperCase();
+  const isConsultantOnly = normalizedRole === "CONSULTANT";
+
+  const visibleSections = ADMIN_NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => {
+      if (!isConsultantOnly || !item.roles) return true;
+      return item.roles.includes("CONSULTANT");
+    }),
+  })).filter((section) => section.items.length > 0);
 
   return (
     <aside
@@ -146,7 +162,7 @@ export default function AdminSidebar({
 
       {/* Navigation Sections */}
       <nav className="admin-nav flex-1 overflow-y-auto px-3 py-4 space-y-5">
-        {ADMIN_NAV_SECTIONS.map((section) => (
+        {visibleSections.map((section) => (
           <div key={section.title}>
             {isExpanded && (
               <div className="px-3 pb-1.5 text-[10px] font-semibold text-[#77839e] uppercase tracking-[0.08em]">
@@ -161,7 +177,7 @@ export default function AdminSidebar({
                 return (
                   <Link
                     key={item.id}
-                    href={`/admin?tab=${item.tab}`}
+                    href={item.href || `/admin?tab=${item.tab}`}
                     onClick={() => onCloseMobile?.()}
                     title={!isExpanded ? item.label : undefined}
                     className={`group flex items-center gap-3 px-3 py-2 rounded-md text-[13px] font-medium transition-colors duration-150 relative ${

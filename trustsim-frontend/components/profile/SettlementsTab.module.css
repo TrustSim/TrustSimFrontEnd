@@ -1,0 +1,396 @@
+/* Hallmark · TrustSim profile · compact transaction list · navy accent
+ * Pre-emit critique: P4 H5 E4 S5 R5 V4
+ */
+.root,
+.modalBackdrop {
+  --navy: var(--color-ink);
+  --surface: var(--color-paper-2);
+  --ink: var(--color-ink);
+  --copy: var(--color-ink-2);
+  --muted: var(--color-ink-2);
+  --line: var(--color-rule);
+  --mist: var(--color-rule-subtle);
+  --mist-soft: var(--color-rule-subtle);
+  --danger: var(--admin-danger);
+  --danger-bg: var(--color-accent-soft);
+  --danger-line: var(--color-rule);
+  --radius-pill: var(--radius-full);
+  --indigo: var(--navy);
+  color: var(--ink);
+}
+
+.root {
+  container-type: inline-size;
+  display: grid;
+  gap: 12px;
+}
+
+.root :focus-visible,
+.modalBackdrop :focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.panelHead, .filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.panelTitle, .stateTitle {
+  margin: 0;
+  color: var(--navy);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.panelCounters, .filterGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.panelCounters {
+  gap: 10px;
+  color: var(--copy);
+  font-size: 12px;
+}
+
+.counterStrong {
+  margin-right: 4px;
+  color: var(--navy);
+}
+
+.counterUrgent, .deficit {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.filterPill, .btnRefresh, .btnSecondaryPill, .btnPrimaryPill, .btnDangerPill, .pageBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--navy);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.filterPill:hover, .btnRefresh:hover:not(:disabled), .btnSecondaryPill:hover:not(:disabled), .pageBtn:hover:not(:disabled) {
+  background: var(--mist);
+}
+
+.filterPillActive, .btnPrimaryPill {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: var(--surface);
+}
+
+.filterPillActive:hover, .btnPrimaryPill:hover:not(:disabled) {
+  background: var(--admin-brand-hover);
+}
+
+.btnDangerPill {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--surface);
+}
+
+.btnDestructiveLink {
+  min-height: 32px;
+  padding: 4px 0;
+  color: var(--danger);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btnDestructiveLink:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.btnRefresh:disabled, .btnSecondaryPill:disabled, .btnPrimaryPill:disabled, .btnDangerPill:disabled, .pageBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cardStack {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(135px, 1fr) minmax(200px, 1.45fr) minmax(115px, auto) minmax(106px, auto);
+  align-items: start;
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.simIdentity, .paymentCell, .deadlineBox {
+  min-width: 0;
+}
+
+.simNumber, .simMeta, .paymentMeta, .deficit {
+  margin: 0;
+}
+
+.simNumber {
+  color: var(--navy);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.simMeta, .roleLabel, .paymentMeta, .deficit, .deadlineExact {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.simMeta, .roleLabel, .paymentMeta, .deadlineExact {
+  color: var(--copy);
+}
+
+.simMeta, .paymentMeta, .deficit, .deadlineExact {
+  margin-top: 3px;
+}
+
+.roleLabel {
+  display: inline-block;
+  margin-top: 3px;
+  font-weight: 600;
+}
+
+.paymentLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  color: var(--copy);
+  font-size: 12px;
+}
+
+.paymentLine strong {
+  color: var(--navy);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.deadlineBox {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.deadlineRemaining {
+  color: var(--navy);
+  font-weight: 600;
+}
+
+.cardActions, .actionRight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+}
+
+.actionRight {
+  order: -1;
+}
+
+.stateBox {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.stateDesc {
+  margin: 0;
+  max-width: 44ch;
+  color: var(--copy);
+  font-size: 13px;
+}
+
+.panelFooter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  color: var(--copy);
+  font-size: 12px;
+}
+
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1060;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(15 23 42 / 50%);
+}
+
+.modalCard {
+  width: 100%;
+  max-width: 480px;
+  border-radius: 24px;
+  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 28px 72px rgba(5, 13, 30, 0.3);
+  overflow: hidden;
+}
+
+.modalHead {
+  padding: 22px 24px 16px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modalTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--navy);
+}
+
+.modalSim {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--indigo);
+  font-variant-numeric: tabular-nums;
+}
+
+.modalClose {
+  width: 40px;
+  height: 40px;
+  margin: -6px -8px 0 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.modalClose:hover:not(:disabled) {
+  background: var(--mist);
+  color: var(--navy);
+}
+
+.modalBody {
+  padding: 20px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.modalAlertDanger {
+  margin: 0;
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-line);
+  color: var(--danger);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.modalDesc {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--copy);
+  line-height: 1.55;
+}
+
+.modalBreakdown {
+  border-radius: 14px;
+  background: var(--mist-soft);
+  border: 1px solid var(--line);
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.mbRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--copy);
+}
+
+.mbRow strong {
+  color: var(--navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.mbRowTotal {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-weight: 600;
+  color: var(--navy);
+}
+
+.modalActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+
+@container (max-width: 760px) {
+  .card {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .deadlineBox {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+
+  .paymentCell, .cardActions {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 440px) {
+  .card {
+    gap: 10px;
+  }
+
+  .cardActions, .actionRight {
+    justify-content: flex-start;
+  }
+}

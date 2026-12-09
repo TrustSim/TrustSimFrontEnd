@@ -397,9 +397,28 @@ export default function AuctionDetailPage({
       void fetchAuctionData(true);
     });
 
-    auctionHubService.onAuctionFailed(() => {
+    auctionHubService.onAuctionFailed((reason) => {
       if (!isSubscribed) return;
-      void fetchAuctionData(true);
+      // Xác nhận lại trạng thái thật từ API trước khi đánh dấu FAILED để tránh race condition khi chuyển phiên nhanh
+      void auctionService
+        .getAuctionById(auctionId)
+        .then((latest) => {
+          if (!isSubscribed) return;
+          if (String(latest?.auctionStatus || "").toUpperCase() === "FAILED") {
+            setAuction(latest);
+            if (reason) {
+              addToast({
+                type: "warning",
+                title: "Phiên đấu giá đã kết thúc",
+                message: reason,
+              });
+            }
+          }
+          void fetchAuctionData(true);
+        })
+        .catch(() => {
+          if (isSubscribed) void fetchAuctionData(true);
+        });
     });
 
     auctionHubService.onPriceDrop((newPrice) => {

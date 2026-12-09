@@ -291,6 +291,7 @@ export default function EkycTab({
             setIsModalOpen(false);
             onRefresh();
           }}
+          onStatusRefresh={onRefresh}
           addToast={addToast}
         />
       )}
@@ -615,10 +616,12 @@ function CameraCapture({
 function EkycWizardModal({
   onClose,
   onSuccess,
+  onStatusRefresh,
   addToast,
 }: {
   onClose: () => void;
   onSuccess: () => void;
+  onStatusRefresh?: () => void;
   addToast: (t: Omit<ToastMessage, "id">) => void;
 }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -784,7 +787,21 @@ function EkycWizardModal({
         msg = err.message || "Khuôn mặt trong ảnh chân dung selfie không đạt độ tương đồng yêu cầu với ảnh chân dung trên thẻ CCCD.";
         advice = "💡 Hướng dẫn: Đảm bảo người chụp chân dung và người trên thẻ CCCD là cùng một người. Nhìn thẳng vào camera nơi đủ sáng, không đeo khẩu trang hay kính râm.";
       }
-      // 4. Tài khoản đã xác thực trước đó (IdentityAlreadyVerifiedException - 409)
+      // 4. Số CCCD trùng với tài khoản đã xác thực khác (400 BadRequest hoặc 409)
+      else if (
+        rawMsg.includes("tài khoản khác") ||
+        rawMsg.includes("đã được sử dụng") ||
+        rawMsg.includes("liên kết với một tài khoản khác") ||
+        rawMsg.includes("đã được đăng ký và xác thực") ||
+        rawMsg.includes("trùng cccd") ||
+        rawMsg.includes("duplicate")
+      ) {
+        title = "Hồ sơ eKYC bị từ chối — Trùng số CMND/CCCD";
+        targetStep = 1;
+        msg = err.message || "Xác thực danh tính (eKYC) bị từ chối: Số CMND/CCCD này đã được đăng ký và xác thực cho một tài khoản khác trên hệ thống.";
+        advice = "💡 Mỗi số CMND/CCCD chỉ được xác thực cho một tài khoản duy nhất. Bạn vẫn có thể nộp lại bộ hồ sơ với giấy tờ CCCD chính chủ khác hợp lệ.";
+      }
+      // 5. Tài khoản đã xác thực trước đó (IdentityAlreadyVerifiedException - 409)
       else if (
         rawMsg.includes("đã được xác thực") ||
         rawMsg.includes("trước đó") ||
@@ -794,17 +811,6 @@ function EkycWizardModal({
         title = "Tài khoản đã hoàn tất xác thực eKYC (Mã 409)";
         msg = "Tài khoản của bạn đã được xác minh danh tính eKYC thành công trước đó. Hệ thống không cho phép gửi lại hồ sơ để bảo vệ an toàn danh tính.";
         advice = "💡 Nếu bạn muốn kiểm thử quy trình eKYC bằng camera, vui lòng đăng nhập bằng một tài khoản mới chưa xác thực (hoặc nhờ admin đặt lại trạng thái).";
-      }
-      // 5. Số CCCD đã được tài khoản khác sử dụng (DuplicateIdentityNumberException - 409)
-      else if (
-        rawMsg.includes("đã được sử dụng") ||
-        rawMsg.includes("liên kết với một tài khoản khác") ||
-        rawMsg.includes("duplicate")
-      ) {
-        title = "Số CCCD đã tồn tại trong hệ thống (Mã 409)";
-        targetStep = 1;
-        msg = err.message || "Số CMND/CCCD này đã được liên kết với một tài khoản khác trong hệ thống TrustSim.";
-        advice = "💡 Mỗi số CCCD chỉ được liên kết với một tài khoản duy nhất. Vui lòng kiểm tra lại ảnh chụp thẻ CCCD của bạn.";
       }
       // 6. Ảnh mờ / Không đọc được số CCCD (InvalidIdentityDocumentException / KycImageQualityException - 400)
       else if (
@@ -835,6 +841,11 @@ function EkycWizardModal({
         title: title,
         message: msg,
       });
+
+      // Đồng bộ lại /Users/kyc/status & /Users/kyc/history để cập nhật badge REJECTED kèm rejectionReason
+      if (status === 400) {
+        onStatusRefresh?.();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -853,10 +864,26 @@ function EkycWizardModal({
       });
       onSuccess();
     } catch (err: any) {
+      const msg = err?.message || "Yêu cầu xác nhận không thành công. Vui lòng thử lại.";
+      const isDuplicate =
+        msg.toLowerCase().includes("tài khoản khác") ||
+        msg.toLowerCase().includes("trùng") ||
+        msg.toLowerCase().includes("bị từ chối");
       setErrorDetails({
-        title: "Không thể xác nhận eKYC",
-        message: err?.message || "Yêu cầu xác nhận không thành công. Vui lòng thử lại.",
+        title: isDuplicate ? "Hồ sơ eKYC bị từ chối — Trùng số CMND/CCCD" : "Không thể xác nhận eKYC",
+        message: msg,
+        advice: isDuplicate
+          ? "💡 Hồ sơ đã được ghi nhận trạng thái Từ chối (REJECTED). Bạn có thể đóng cửa sổ này và nộp lại bộ hồ sơ CCCD hợp lệ khác."
+          : undefined,
       });
+      addToast({
+        type: "error",
+        title: isDuplicate ? "Hồ sơ eKYC bị từ chối" : "Không thể xác nhận eKYC",
+        message: msg,
+      });
+      if (err?.status === 400) {
+        onStatusRefresh?.();
+      }
     } finally {
       setConfirming(false);
     }

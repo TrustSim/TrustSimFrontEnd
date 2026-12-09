@@ -19,7 +19,6 @@ import {
   ShieldAlert,
   Calendar,
   CheckCircle2,
-  Zap,
   RotateCcw,
 } from "lucide-react";
 import { OwnedSim } from "../../types/types";
@@ -231,6 +230,15 @@ export default function CreateAuctionWizardModal({
   const [startPreset, setStartPreset] = useState<string>("15");
   const [customStartAt] = useState<string>("");
   const [durationMinutes, setDurationMinutes] = useState<number>(1440);
+  const [useCustomDuration, setUseCustomDuration] = useState(false);
+  const [customDurationValue, setCustomDurationValue] = useState("");
+  const [customDurationUnit, setCustomDurationUnit] = useState<"minutes" | "hours">("minutes");
+  const customDurationMinutes = Number(customDurationValue) * (customDurationUnit === "hours" ? 60 : 1);
+  const isCustomDurationValid = /^\d+$/.test(customDurationValue)
+    && Number.isSafeInteger(customDurationMinutes) && customDurationMinutes > 0;
+  const englishDurationMinutes = useCustomDuration ? customDurationMinutes : durationMinutes;
+  const hasEnglishDuration = !useCustomDuration || isCustomDurationValid;
+  const customDurationInputRef = useRef<HTMLInputElement>(null);
   const [gracePeriodHours, setGracePeriodHours] = useState<number>(24);
 
   // Refs cho cuộn, dropdown và focus lỗi
@@ -295,9 +303,10 @@ export default function CreateAuctionWizardModal({
 
   // Định dạng hiển thị thời lượng phiên
   const formatDurationText = (min: number) => {
-    if (min === 2) return "2 phút";
     if (min < 60) return `${min} phút`;
-    const hours = min / 60;
+    const hours = Math.floor(min / 60);
+    const minutes = min % 60;
+    if (minutes) return `${hours} giờ ${minutes} phút`;
     if (hours === 24) return "24 giờ (1 ngày)";
     if (hours === 48) return "48 giờ (2 ngày)";
     return `${hours} giờ`;
@@ -420,7 +429,7 @@ export default function CreateAuctionWizardModal({
     setLoadingWallet(true);
     setWalletError(null);
     try {
-      const w = await walletService.getMyWallet();
+      const w = await walletService.getMyWallet({ includeDemoDeposits: false });
       setWallet(w);
     } catch (err: unknown) {
       console.error("Không thể tải số dư ví:", err);
@@ -441,7 +450,12 @@ export default function CreateAuctionWizardModal({
 
   // 3. Tính toán tiền cọc cam kết bán từ máy chủ
   const fetchSellerDeposit = useCallback(async (price: number) => {
-    if (price <= 0) {
+    if (price < 0) {
+      setSellerDepositCalc(null);
+      setSellerDepositError("Giá khởi điểm không được là số âm.");
+      return;
+    }
+    if (price === 0) {
       setSellerDepositCalc(null);
       setSellerDepositError(null);
       return;
@@ -841,10 +855,17 @@ export default function CreateAuctionWizardModal({
             1440,
             Math.ceil((dutchSimulation?.totalSeconds || 0) / 60)
           )
-        : durationMinutes;
+        : englishDurationMinutes;
     const endAtDate = new Date(
       startAtDate.getTime() + effectiveDurationMinutes * 60 * 1000
     );
+    const endYear = endAtDate.getUTCFullYear();
+    if (auctionType === AuctionTypeEnum.ENGLISH && useCustomDuration &&
+        (!hasEnglishDuration || !Number.isFinite(endYear) || endYear > 9999)) {
+      setFieldErrors({ schedule: "Vui lòng nhập số nguyên dương theo phút hoặc giờ trong phạm vi hợp lệ." });
+      focusElement(customDurationInputRef.current);
+      return;
+    }
 
     // Kiểm tra theo bộ quy tắc máy chủ
     const valRes = auctionValidators.validateCreateAuction({
@@ -2294,91 +2315,31 @@ export default function CreateAuctionWizardModal({
                         <span className="text-[13px] text-slate-600">
                           Đang chọn:{" "}
                           <strong className="text-slate-900">
-                            {formatDurationText(durationMinutes)}
+                            {hasEnglishDuration
+                              ? formatDurationText(englishDurationMinutes)
+                              : "Chưa nhập"}
                           </strong>
                         </span>
                       </div>
 
-                      {showTestPresets && (
-                        <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 space-y-2">
-                          <div className="flex items-center gap-1.5 text-[13px] font-semibold text-amber-900">
-                            <Zap className="size-4 text-amber-600 shrink-0" />
-                            <span>
-                              Thử nghiệm nhanh (Chỉ bật cho môi trường kiểm thử)
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {[
-                              {
-                                min: 2,
-                                label: "2 phút",
-                                desc: "Phiên kết thúc sau 2 phút",
-                              },
-                              {
-                                min: 5,
-                                label: "5 phút",
-                                desc: "Phiên kết thúc sau 5 phút",
-                              },
-                            ].map((item) => {
-                              const isSelected = durationMinutes === item.min;
-                              return (
-                                <button
-                                  key={item.min}
-                                  type="button"
-                                  onClick={() => {
-                                    setHasUserEdited(true);
-                                    setDurationMinutes(item.min);
-                                    clearFieldError("schedule");
-                                  }}
-                                  className={`min-h-[44px] p-3 rounded-lg border text-left transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/25 ${
-                                    isSelected
-                                      ? "border-[#001743] bg-[#001743] text-white"
-                                      : "border-amber-200 bg-white text-slate-800 hover:border-amber-300"
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-sm font-semibold">
-                                      {item.label}
-                                    </span>
-                                    <span
-                                      className={`text-[13px] font-medium px-2 py-0.5 rounded ${
-                                        isSelected
-                                          ? "bg-white/20 text-white"
-                                          : "bg-amber-100 text-amber-900"
-                                      }`}
-                                    >
-                                      Test
-                                    </span>
-                                  </div>
-                                  <div
-                                    className={`text-[13px] mt-0.5 ${
-                                      isSelected
-                                        ? "text-slate-200"
-                                        : "text-slate-600"
-                                    }`}
-                                  >
-                                    {item.desc}
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         {[
+                          ...(showTestPresets
+                            ? [{ min: 2, text: "2 phút" }, { min: 5, text: "5 phút" }]
+                            : []),
                           { min: 720, text: "12 giờ" },
                           { min: 1440, text: "24 giờ (1 ngày)" },
                           { min: 2880, text: "48 giờ (2 ngày)" },
                         ].map((item) => {
-                          const isSelected = durationMinutes === item.min;
+                          const isSelected = !useCustomDuration && durationMinutes === item.min;
                           return (
                             <button
                               key={item.min}
                               type="button"
+                              aria-pressed={isSelected}
                               onClick={() => {
                                 setHasUserEdited(true);
+                                setUseCustomDuration(false);
                                 setDurationMinutes(item.min);
                                 clearFieldError("schedule");
                               }}
@@ -2392,7 +2353,54 @@ export default function CreateAuctionWizardModal({
                             </button>
                           );
                         })}
+                        <button
+                          type="button"
+                          aria-pressed={useCustomDuration}
+                          onClick={() => {
+                            setHasUserEdited(true);
+                            setUseCustomDuration(true);
+                            clearFieldError("schedule");
+                          }}
+                          className={`h-11 px-3 rounded-lg border text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/25 ${
+                            useCustomDuration
+                              ? "border-[#001743] bg-[#001743] text-white"
+                              : "border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50"
+                          }`}
+                        >
+                          Tùy chỉnh
+                        </button>
                       </div>
+                      {useCustomDuration && (
+                        <div className="flex gap-2">
+                          <input
+                            ref={customDurationInputRef}
+                            type="text"
+                            inputMode="numeric"
+                            aria-label="Thời lượng tùy chỉnh"
+                            aria-invalid={!!fieldErrors.schedule}
+                            aria-describedby={fieldErrors.schedule ? "schedule-error" : undefined}
+                            placeholder="Nhập thời lượng"
+                            value={customDurationValue}
+                            onChange={(event) => {
+                              setCustomDurationValue(event.target.value);
+                              clearFieldError("schedule");
+                            }}
+                            className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/25"
+                          />
+                          <select
+                            aria-label="Đơn vị thời lượng"
+                            value={customDurationUnit}
+                            onChange={(event) => {
+                              setCustomDurationUnit(event.target.value === "hours" ? "hours" : "minutes");
+                              clearFieldError("schedule");
+                            }}
+                            className="h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/25"
+                          >
+                            <option value="minutes">Phút</option>
+                            <option value="hours">Giờ</option>
+                          </select>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -2582,7 +2590,9 @@ export default function CreateAuctionWizardModal({
                             Thời lượng:{" "}
                             <strong className="text-slate-900">
                               {auctionType === AuctionTypeEnum.ENGLISH
-                                ? formatDurationText(durationMinutes)
+                                ? hasEnglishDuration
+                                  ? formatDurationText(englishDurationMinutes)
+                                  : "Chưa nhập"
                                 : "Chốt khi có người mua"}
                             </strong>
                           </span>

@@ -142,6 +142,8 @@ export interface MySimItemDto {
   formatRhythmName: string;
   categoryNames: string[];
   ownerId?: string;
+  acquisitionType?: number | string | null;
+  acquisitionTypeName?: string | null;
   verificationStatus?: number | string;
   activeAuctionId?: string;
   createdDate: string;
@@ -520,7 +522,7 @@ export async function getSimDetail(id: string): Promise<SimDetailDto> {
 }
 
 /**
- * Cập nhật số SIM (Chủ sở hữu hoặc Admin)
+ * Cập nhật số SIM (dành cho Admin / Consultant)
  */
 export async function updateSim(id: string, payload: UpdateSimPayload): Promise<SimNumberDto> {
   const res = await apiFetch<SimNumberDto>(`/Sims/${id}`, {
@@ -529,6 +531,24 @@ export async function updateSim(id: string, payload: UpdateSimPayload): Promise<
   });
   if (!res.data) {
     throw new Error(res.message || "Không thể cập nhật số SIM.");
+  }
+  return res.data;
+}
+
+/**
+ * Cập nhật giá niêm yết cho số SIM thuộc quyền sở hữu (Seller/Owner & Admin)
+ * Route parameter `simNumberId` bắt buộc là ID của SimNumber (không dùng SimOwnership.id).
+ */
+export async function updateSimPrice(simNumberId: string, price: number): Promise<SimNumberDto> {
+  if (!Number.isFinite(price) || price <= 0) {
+    throw new Error("Giá niêm yết phải lớn hơn 0.");
+  }
+  const res = await apiFetch<SimNumberDto>(`/Sims/${encodeURIComponent(simNumberId)}/price`, {
+    method: "PATCH",
+    body: JSON.stringify({ price }),
+  });
+  if (!res.data) {
+    throw new Error(res.message || "Không thể cập nhật giá niêm yết số SIM.");
   }
   return res.data;
 }

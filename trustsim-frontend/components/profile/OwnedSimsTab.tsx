@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { ConfigProvider, Select } from "antd";
 import {
   Table as TableIcon,
   LayoutGrid,
@@ -11,21 +12,17 @@ import {
   Clock,
   Lock,
   X,
-  ChevronDown,
-  ChevronUp,
   ShieldCheck,
   Gavel,
   ArrowRight,
   Sparkles,
   Smartphone,
   AlertCircle,
-  AlertTriangle,
   HelpCircle,
   CheckCircle2,
   Eye,
   Pencil,
   Trash2,
-  KeyRound,
 } from "lucide-react";
 import { ToastMessage } from "@/components/ui/Toast";
 import { OwnedSim } from "../../types/types";
@@ -36,7 +33,7 @@ import UpdateOwnedSimModal from "./UpdateOwnedSimModal";
 import DeleteSimConfirmModal from "./DeleteSimConfirmModal";
 import AiValuationModal from "./AiValuationModal";
 import SimNumber from "@/components/ui/SimNumber";
-import { aiValuationService, SimValuationDto } from "@/services/aiValuationService";
+import { aiValuationService, SimValuationDto, VALUATION_SIM_APPLIED_EVENT } from "@/services/aiValuationService";
 import {
   getMySims,
   registerSim,
@@ -51,6 +48,7 @@ import {
 import { getCarriers, SimCarrierDto } from "@/services/carrierService";
 import { getCategories, SimCategoryDto } from "@/services/categoryService";
 import { auctionService } from "@/services/auctionService";
+import { authService } from "@/services/authService";
 
 interface OwnedSimsTabProps {
   isEkycVerified: boolean;
@@ -80,7 +78,7 @@ function CarrierSquareLogo({
 }) {
   const [error, setError] = useState(false);
   const color = getCarrierColor(name);
-  const isValid = logo && typeof logo === "string" && logo.trim().length > 0 && !logo.includes("trustsim.vn");
+  const isValid = Boolean(logo?.trim());
 
   if (isValid && !error) {
     return (
@@ -105,79 +103,6 @@ function CarrierSquareLogo({
       className="rounded-[6px] flex items-center justify-center shrink-0 font-bold text-[10px] text-white shadow-2xs font-mono"
     >
       {abbr}
-    </div>
-  );
-}
-
-/* ─── Carrier Dropdown Select Component (Square Logo + Name) ─────────────── */
-function CarrierDropdownSelect({
-  carriers,
-  selectedCarrier,
-  onSelect,
-}: {
-  carriers: SimCarrierDto[];
-  selectedCarrier: SimCarrierDto | null;
-  onSelect: (c: SimCarrierDto) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const dropdownRef = React.useRef<HTMLDivElement>(null);
-  const activeCarrier = selectedCarrier || carriers[0];
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-    if (open) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [open]);
-
-  return (
-    <div ref={dropdownRef} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        className="w-full flex items-center justify-between p-2.5 border border-slate-300 rounded-[6px] bg-white hover:border-[#001743] transition-colors text-xs font-semibold text-[#001743] focus:outline-none focus:border-[#001743]"
-      >
-        <div className="flex items-center gap-2.5">
-          {activeCarrier && (
-            <CarrierSquareLogo name={activeCarrier.carrierName} logo={activeCarrier.logoImg} size={24} />
-          )}
-          <span className="font-bold text-xs">{activeCarrier?.carrierName || "Chọn nhà mạng"}</span>
-        </div>
-        <ChevronDown size={14} className={`text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
-
-      {open && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-[8px] shadow-xl z-50 max-h-56 overflow-y-auto p-1 animate-fade-up">
-          {carriers.map((c) => {
-            const isSel = activeCarrier?.carrierName.toLowerCase() === c.carrierName.toLowerCase();
-            return (
-              <button
-                key={c.id || c.carrierName}
-                type="button"
-                onClick={() => {
-                  onSelect(c);
-                  setOpen(false);
-                }}
-                className={`w-full flex items-center justify-between p-2 rounded-[6px] text-xs transition-colors ${isSel ? "bg-slate-100 font-bold text-[#001743]" : "hover:bg-slate-50 text-slate-700"
-                  }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <CarrierSquareLogo name={c.carrierName} logo={c.logoImg} size={24} />
-                  <span className="font-bold">{c.carrierName}</span>
-                </div>
-                {isSel && <Check size={14} className="text-emerald-600" />}
-              </button>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }
@@ -345,6 +270,8 @@ export default function OwnedSimsTab({
   const [addSimOtp, setAddSimOtp] = useState<string>("");
   const [addSimCooldown, setAddSimCooldown] = useState<number>(0);
   const [addSimError, setAddSimError] = useState<string | null>(null);
+  const [addSimOtpError, setAddSimOtpError] = useState<string | null>(null);
+  const addSimDialogRef = useRef<HTMLDivElement>(null);
   const [sendingOtp, setSendingOtp] = useState<boolean>(false);
   const [submittingSim, setSubmittingSim] = useState(false);
 
@@ -382,7 +309,9 @@ export default function OwnedSimsTab({
           categoryNames: item.categoryNames || [],
           simType: "Trả trước",
           acquiredFrom:
-            (item as any).acquisitionType === "AUCTION_TRANSFER"
+            item.acquisitionTypeName === "AUCTION_TRANSFER" ||
+            item.acquisitionType === "AUCTION_TRANSFER" ||
+            item.acquisitionType === 1
               ? "PLATFORM_AUCTION"
               : "PERSONAL_IMPORT",
           ownershipStatus:
@@ -436,6 +365,33 @@ export default function OwnedSimsTab({
 
   useEffect(() => {
     fetchSimsFromDb();
+
+    const handleAppliedFromGlobal = (e: Event) => {
+      const detail = (e as CustomEvent<{ simNumberId?: string; phoneNumber?: string; price?: number }>).detail;
+      if (!detail || typeof detail.price !== "number") return;
+      const cleanPhone = (detail.phoneNumber || "").replace(/\D/g, "");
+      const isMatch = (s: OwnedSim) => {
+        const matchedId = Boolean(detail.simNumberId && s.id === detail.simNumberId);
+        const matchedPhone = Boolean(cleanPhone && s.simNumber.replace(/\D/g, "") === cleanPhone);
+        return matchedId || matchedPhone;
+      };
+      setOwnedSims((prev) =>
+        prev.map((s) => (isMatch(s) ? { ...s, estimatedValue: detail.price! } : s))
+      );
+      setSelectedSimForDetail((prev) =>
+        prev && isMatch(prev) ? { ...prev, estimatedValue: detail.price! } : prev
+      );
+      setSelectedSimForAiValuation((prev) =>
+        prev && isMatch(prev) ? { ...prev, estimatedValue: detail.price! } : prev
+      );
+    };
+    window.addEventListener(VALUATION_SIM_APPLIED_EVENT, handleAppliedFromGlobal);
+    return () => {
+      window.removeEventListener(VALUATION_SIM_APPLIED_EVENT, handleAppliedFromGlobal);
+    };
+  }, [fetchSimsFromDb]);
+
+  useEffect(() => {
 
     // Fetch live carriers
     getCarriers()
@@ -504,6 +460,7 @@ export default function OwnedSimsTab({
     setAddSimOtp("");
     setAddSimCooldown(0);
     setAddSimError(null);
+    setAddSimOtpError(null);
   };
 
   const handleCloseAddModal = () => {
@@ -512,6 +469,7 @@ export default function OwnedSimsTab({
     setAddSimOtp("");
     setAddSimCooldown(0);
     setAddSimError(null);
+    setAddSimOtpError(null);
   };
 
   // ─── 4. Quy trình Thêm SIM + Xác thực OTP trực tiếp ─────────────────────────
@@ -521,11 +479,7 @@ export default function OwnedSimsTab({
     if (e) e.preventDefault();
     const cleanNumber = newSimNumber.trim().replace(/\D/g, "");
     if (!cleanNumber || cleanNumber.length !== 10 || !cleanNumber.startsWith("0")) {
-      addToast({
-        type: "error",
-        title: "Số SIM không hợp lệ",
-        message: "Số điện thoại phải bao gồm đúng 10 chữ số và bắt đầu bằng số 0 (VD: 0912 345 678).",
-      });
+      setAddSimError("Số SIM phải có đúng 10 chữ số và bắt đầu bằng 0.");
       return;
     }
 
@@ -548,6 +502,8 @@ export default function OwnedSimsTab({
       return;
     }
 
+    setAddSimError(null);
+    setAddSimOtpError(null);
     setSendingOtp(true);
     try {
       const res = await sendSimOwnershipOtp(cleanNumber);
@@ -565,7 +521,8 @@ export default function OwnedSimsTab({
         errorMsg.toLowerCase().includes("đã được đăng ký") ||
         errorMsg.toLowerCase().includes("thuộc sở hữu");
 
-      setAddSimError(errorMsg);
+      if (addSimStep === 1) setAddSimError(errorMsg);
+      else setAddSimOtpError(errorMsg);
       addToast({
         type: "error",
         title: isAlreadyOwned ? "Số SIM đã được đăng ký" : "Không thể gửi OTP",
@@ -593,6 +550,7 @@ export default function OwnedSimsTab({
 
     const carrierToUse = selectedCarrier || carriersList[0];
 
+    setAddSimOtpError(null);
     setSubmittingSim(true);
     try {
       // 1. Gọi API Backend xác thực OTP và đối soát Cổng viễn thông Nhà mạng
@@ -624,11 +582,11 @@ export default function OwnedSimsTab({
         ? categoriesList.filter((c) => selectedCategoryIds.includes(c.id)).map((c) => c.categoryName)
         : [normalCategory?.categoryName || "SIM Phổ thông"];
 
-      // 3. Cập nhật nhịp và thể loại cho số SIM vừa được tạo trong Database Backend
-      if (verifyRes.simNumberId) {
+      // 3. Chỉ ADMIN/CONSULTANT mới có quyền gọi PUT /api/sims/{id} để cập nhật metadata nhịp/thể loại
+      const currentRole = (authService.getUser()?.role || "").toUpperCase();
+      if (verifyRes.simNumberId && (currentRole === "ADMIN" || currentRole === "CONSULTANT")) {
         try {
           await updateSim(verifyRes.simNumberId, {
-            price: 0,
             formatRhythmId: rhythmIdToUse,
             categoryIds: categoryIdsToUse,
           });
@@ -670,6 +628,7 @@ export default function OwnedSimsTab({
       await fetchSimsFromDb();
     } catch (err: any) {
       const errorMsg = err.message || "Mã OTP không chính xác hoặc thông tin thuê bao không khớp với CCCD của bạn.";
+      setAddSimOtpError(errorMsg);
       const isAlreadyOwned =
         err.status === 409 ||
         errorMsg.toLowerCase().includes("đã được đăng ký") ||
@@ -973,262 +932,162 @@ export default function OwnedSimsTab({
         </div>
       )}
 
-      {/* ── 3. Modal: Thêm SIM cá nhân (Soft UI, Logo chữ S, AI Valuation, Sticky Footer) ── */}
       {isAddModalOpen && (
-        <div className="profile-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/45 backdrop-blur-sm p-4 animate-fade-in">
-          <div className="profile-modal-panel bg-white rounded-[20px] w-full max-w-[500px] shadow-2xl border border-slate-100 animate-fade-up flex flex-col max-h-[90vh] overflow-hidden">
-            {/* Header Modal - Cố định ở đỉnh */}
-            <div className="flex items-center justify-between p-5 pb-3.5 border-b border-slate-100 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <img src="/logo/S-Logo.png" alt="TrustSIM" className="w-7 h-7 object-contain shrink-0" />
-                <div>
-                  <h3 className="text-base font-black text-[#001743] tracking-tight m-0">
-                    {addSimStep === 1 ? "Thêm SIM cá nhân vào kho" : "Xác thực OTP chính chủ"}
-                  </h3>
-                  <span className="text-[11px] text-slate-400 font-medium">
-                    {addSimStep === 1 ? "Bước 1/2: Nhập thông tin & Định giá" : "Bước 2/2: Đối soát Cổng viễn thông Nhà mạng"}
-                  </span>
-                </div>
+        <div className="profile-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4">
+          <div ref={addSimDialogRef} role="dialog" aria-modal="true" aria-labelledby="add-sim-title"
+            className="profile-modal-panel relative flex max-h-[calc(100dvh-24px)] w-full max-w-[500px] flex-col border bg-white text-[#001743]">
+            <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
+              <div>
+                <h3 id="add-sim-title" className="text-lg font-semibold">Thêm SIM sở hữu</h3>
+                <p className="mt-1 text-[13px] text-slate-600">
+                  {addSimStep === 1 ? "Bước 1/2 · Thông tin SIM" : "Bước 2/2 · Xác thực OTP"}
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={handleCloseAddModal}
-                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                aria-label="Đóng"
-              >
+              <button type="button" aria-label="Đóng" onClick={handleCloseAddModal}
+                className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-slate-500 hover:bg-slate-100">
                 <X size={18} />
               </button>
-            </div>
-
-            {addSimStep === 1 ? (
-              /* Bước 1: Nhập thông tin SIM & Định giá -> Gửi mã OTP */
-              <form onSubmit={handleSendAddSimOtp} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-                {/* Vùng nội dung cuộn (Scrollable Form Body) */}
-                <div className="p-5 pb-16 overflow-y-auto flex-1 flex flex-col gap-4 scroll-smooth">
-                  {/* Cảnh báo eKYC nếu tài khoản chưa xác thực */}
-                  {!isEkycVerified && (
-                    <div className="p-3.5 bg-amber-50/70 rounded-[14px] border border-amber-200/70 flex flex-col gap-2.5">
-                      <div className="flex items-start gap-2.5 text-amber-900 text-xs">
-                        <AlertTriangle size={17} className="text-amber-600 shrink-0 mt-0.5" />
-                        <div>
-                          <strong>Yêu cầu xác thực tài khoản (eKYC):</strong>
-                          <p className="mt-0.5 text-amber-800 text-[11.5px] leading-relaxed">
-                            Theo quy định quản lý viễn thông, bạn cần hoàn tất xác thực danh tính cá nhân (CCCD) trên TrustSIM trước khi thêm và đối soát quyền sở hữu SIM.
-                          </p>
-                        </div>
+            </header>
+            <form onSubmit={addSimStep === 1 ? handleSendAddSimOtp : handleVerifyAndAddSim}
+              className="flex min-h-0 flex-col">
+              <div className="space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
+                {addSimStep === 1 ? (
+                  <>
+                    {!isEkycVerified && (
+                      <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
+                        <p>Hoàn tất eKYC trước khi thêm SIM.</p>
+                        <button type="button" className="mt-1 cursor-pointer font-semibold underline underline-offset-2"
+                          onClick={() => {
+                            handleCloseAddModal();
+                            onNavigateToEkyc();
+                          }}>
+                          Đi đến xác thực eKYC
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleCloseAddModal();
-                          onNavigateToEkyc();
-                        }}
-                        className="w-full py-2 bg-[#001743] hover:bg-[#00266B] text-white rounded-full text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
-                      >
-                        <ShieldCheck size={13} />
-                        <span>Đến trang xác thực eKYC ngay</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Field 1: Số điện thoại SIM * */}
-                  <div className="shrink-0">
-                    <label className="block text-xs font-bold text-[#001743] mb-1.5">
-                      Số điện thoại SIM <span className="text-red-600">*</span>
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="Ví dụ: 0912 345 678"
-                      value={newSimNumber}
-                      onChange={(e) => handleSimNumberInput(e.target.value)}
-                      className={`w-full text-xs p-3 border rounded-[12px] font-mono font-bold text-[#001743] focus:ring-2 focus:outline-none transition-all ${addSimError
-                        ? "border-red-400 bg-red-50/20 focus:border-red-500 focus:ring-red-500/10"
-                        : "border-slate-200 focus:border-[#001743] focus:ring-[#001743]/10"
-                        }`}
-                      required
-                    />
-                    {addSimError ? (
-                      <div className="p-3 mt-2 bg-rose-50 rounded-[12px] border border-rose-200 text-rose-800 text-xs flex items-start gap-2 animate-fadeIn">
-                        <AlertTriangle size={15} className="text-rose-600 shrink-0 mt-0.5" />
-                        <div className="flex-1">
-                          <strong className="block text-rose-900 font-bold mb-0.5">Thông báo:</strong>
-                          <span>{addSimError}</span>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        Nhập đúng 10 chữ số bắt đầu bằng số 0. Hệ thống sẽ tự động nhận diện nhà mạng tương ứng.
-                      </p>
                     )}
-                  </div>
-
-                  {/* Field 2 & 3: Nhà mạng * & Loại thuê bao * */}
-                  <div className="grid grid-cols-2 gap-3 shrink-0">
                     <div>
-                      <label className="block text-xs font-bold text-[#001743] mb-1.5">
-                        Nhà mạng <span className="text-red-600">*</span>
+                      <label htmlFor="add-sim-number" className="mb-1.5 block text-sm font-medium">
+                        Số điện thoại SIM <span className="text-red-600">*</span>
                       </label>
-                      <CarrierDropdownSelect
-                        carriers={carriersList}
-                        selectedCarrier={selectedCarrier}
-                        onSelect={(c) => setSelectedCarrier(c)}
+                      <input id="add-sim-number" type="tel" placeholder="Ví dụ: 0912 345 678" required
+                        value={newSimNumber} onChange={(e) => handleSimNumberInput(e.target.value)}
+                        aria-invalid={Boolean(addSimError)} aria-describedby="add-sim-number-help"
+                        className="h-[42px] w-full rounded-md border border-slate-300 px-3 text-sm"
                       />
+                      <p id="add-sim-number-help" role={addSimError ? "alert" : undefined}
+                        className={addSimError ? "mt-1.5 text-[13px] text-red-700" : "mt-1.5 text-[13px] text-slate-600"}>
+                        {addSimError || "Nhập 10 chữ số, bắt đầu bằng 0."}
+                      </p>
                     </div>
-
+                    <div className="grid gap-4 min-[520px]:grid-cols-2">
+                      <div className="min-w-0">
+                        <label htmlFor="add-sim-carrier" className="mb-1.5 block text-sm font-medium">
+                          Nhà mạng <span className="text-red-600">*</span>
+                        </label>
+                        <ConfigProvider theme={{ token: { fontFamily: "inherit", colorPrimary: "#001743", colorText: "#001743", colorBorder: "#cbd5e1", controlHeight: 42, borderRadius: 6 } }}>
+                          <Select<string>
+                            id="add-sim-carrier"
+                            aria-required="true"
+                            className="w-full"
+                            value={(selectedCarrier || carriersList[0])?.id}
+                            options={carriersList.map((carrier) => ({
+                              value: carrier.id,
+                              label: (
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <CarrierSquareLogo key={carrier.id} name={carrier.carrierName} logo={carrier.logoImg} size={24} />
+                                  <span className="truncate" title={carrier.carrierName}>{carrier.carrierName}</span>
+                                </span>
+                              ),
+                            }))}
+                            onChange={(id) => {
+                              const carrier = carriersList.find((item) => item.id === id);
+                              if (carrier) setSelectedCarrier(carrier);
+                            }}
+                            // Mount beside the scrollable form so its overflow cannot clip the menu.
+                            getPopupContainer={() => addSimDialogRef.current ?? document.body}
+                            placeholder="Chọn nhà mạng"
+                            listHeight={200}
+                            virtual={false}
+                          />
+                        </ConfigProvider>
+                      </div>
+                      <div className="min-w-0">
+                        <label htmlFor="add-sim-type" className="mb-1.5 block text-sm font-medium">
+                          Loại thuê bao <span className="text-red-600">*</span>
+                        </label>
+                        <select id="add-sim-type" value={newSimType}
+                          onChange={(e) => setNewSimType(e.target.value === "Trả sau" ? "Trả sau" : "Trả trước")}
+                          className="h-[42px] w-full rounded-md border border-slate-300 bg-white px-3 text-sm">
+                          <option value="Trả trước">Trả trước</option>
+                          <option value="Trả sau">Trả sau</option>
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-sm">
+                      <p>Mã xác thực đã được gửi đến <strong>{formatPhoneNumber(newSimNumber)}</strong>.</p>
+                      <p className="mt-1 text-[13px] text-slate-600">
+                        {(selectedCarrier || carriersList[0])?.carrierName} · {newSimType}
+                      </p>
+                    </div>
                     <div>
-                      <label className="block text-xs font-bold text-[#001743] mb-1.5">
-                        Loại thuê bao <span className="text-red-600">*</span>
+                      <label htmlFor="add-sim-otp" className="mb-1.5 block text-sm font-medium">
+                        Mã OTP <span className="text-red-600">*</span>
                       </label>
-                      <select
-                        value={newSimType}
-                        onChange={(e) => setNewSimType(e.target.value as any)}
-                        className="w-full text-xs p-3 border border-slate-200 rounded-[12px] bg-white font-semibold text-[#001743] focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/10 focus:outline-none transition-all"
-                      >
-                        <option value="Trả trước">Trả trước</option>
-                        <option value="Trả sau">Trả sau</option>
-                      </select>
-                    </div>
-                  </div>
-
-
-                </div>
-
-                {/* Sticky Footer - Bước 1 */}
-                <div className="p-4 px-5 border-t border-slate-100 bg-white/95 backdrop-blur-xs flex items-center justify-end gap-2.5 shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.03)] rounded-b-[20px]">
-                  <button
-                    type="button"
-                    onClick={handleCloseAddModal}
-                    disabled={sendingOtp}
-                    className="px-5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-full text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    Hủy bỏ
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={sendingOtp || !isEkycVerified || !newSimNumber.trim()}
-                    className="px-6 py-2.5 bg-[#001743] hover:bg-[#00266B] text-white rounded-full text-xs font-bold shadow-sm cursor-pointer flex items-center gap-1.5 transition-all active:scale-95 disabled:opacity-50"
-                  >
-                    {sendingOtp ? (
-                      <>
-                        <RefreshCw size={13} className="animate-spin" />
-                        <span>Đang gửi mã OTP...</span>
-                      </>
-                    ) : (
-                      <>
-                        <KeyRound size={13} />
-                        <span>Tiếp tục</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              /* Bước 2: Xác thực mã OTP SMS & Đối soát Cổng viễn thông Nhà mạng */
-              <form onSubmit={handleVerifyAndAddSim} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-                <div className="p-5 pb-16 overflow-y-auto flex-1 flex flex-col gap-4">
-                  {/* Thẻ thông tin SIM */}
-                  <div className="p-3.5 bg-gradient-to-r from-blue-50/70 via-indigo-50/40 to-slate-50 rounded-[14px] border border-blue-100/60 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-white shadow-2xs border border-blue-100 flex items-center justify-center text-[#001743]">
-                        <Smartphone size={20} />
-                      </div>
-                      <div>
-                        <div className="font-extrabold text-base text-[#001743] font-mono tracking-wide">
-                          {formatPhoneNumber(newSimNumber)}
-                        </div>
-                        <div className="text-[11px] text-slate-500 font-medium">
-                          {selectedCarrier?.carrierName || "Nhà mạng"} • {newSimType}
-                        </div>
+                      <input id="add-sim-otp" type="text" inputMode="numeric" autoComplete="one-time-code"
+                        maxLength={6} value={addSimOtp} autoFocus placeholder="Nhập mã 6 chữ số"
+                        onChange={(e) => {
+                          setAddSimOtp(e.target.value.replace(/\D/g, ""));
+                          setAddSimOtpError(null);
+                        }}
+                        aria-invalid={Boolean(addSimOtpError)}
+                        aria-describedby={addSimOtpError ? "add-sim-otp-error" : undefined}
+                        className="h-[42px] w-full rounded-md border border-slate-300 px-3 text-sm tabular-nums"
+                      />
+                      {addSimOtpError && (
+                        <p id="add-sim-otp-error" role="alert" className="mt-1.5 text-[13px] text-red-700">{addSimOtpError}</p>
+                      )}
+                      <div className="mt-2 text-[13px] text-slate-600">
+                        {addSimCooldown > 0 ? (
+                          <span>Gửi lại sau {addSimCooldown} giây</span>
+                        ) : (
+                          <button type="button" onClick={() => handleSendAddSimOtp()}
+                            disabled={sendingOtp || submittingSim}
+                            className="cursor-pointer font-semibold text-[#001743] underline underline-offset-2 disabled:opacity-50">
+                            {sendingOtp ? "Đang gửi mã…" : "Gửi lại mã OTP"}
+                          </button>
+                        )}
                       </div>
                     </div>
-                    <span className="px-2.5 py-1 bg-amber-100/80 text-amber-800 rounded-full text-[10px] font-bold">
-                      Chờ xác thực
-                    </span>
-                  </div>
-
-                  {/* Hộp thông báo */}
-                  <div className="p-3 bg-blue-50/60 rounded-[12px] text-xs text-blue-900 leading-relaxed flex items-center gap-2 border border-blue-100/60">
-                    <Clock size={16} className="text-blue-600 shrink-0" />
-                    <span>
-                      Mã xác thực OTP 6 chữ số đã được gửi qua SMS tới số <strong>{formatPhoneNumber(newSimNumber)}</strong>.
-                    </span>
-                  </div>
-
-                  {/* Nhập mã OTP */}
-                  <div>
-                    <label className="block text-xs font-bold text-[#001743] mb-1.5 text-center">
-                      Nhập mã OTP 6 chữ số nhận được từ SMS
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={6}
-                      value={addSimOtp}
-                      onChange={(e) => setAddSimOtp(e.target.value.replace(/\D/g, ""))}
-                      placeholder="------"
-                      autoFocus
-                      className="w-full text-center text-3xl font-mono font-bold tracking-[0.4em] p-3.5 border border-slate-200 rounded-[14px] text-[#001743] focus:border-[#001743] focus:ring-2 focus:ring-[#001743]/15 focus:outline-none transition-all shadow-2xs"
-                    />
-                  </div>
-
-                  {/* Cooldown & Gửi lại OTP */}
-                  <div className="flex items-center justify-center gap-2 text-xs">
-                    {addSimCooldown > 0 ? (
-                      <span className="text-slate-400 text-[11px]">
-                        Gửi lại mã OTP sau <strong>{addSimCooldown}s</strong>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleSendAddSimOtp()}
-                        disabled={sendingOtp}
-                        className="text-blue-700 hover:text-blue-900 font-bold text-[11px] underline cursor-pointer"
-                      >
-                        {sendingOtp ? "Đang gửi..." : "Chưa nhận được mã? Gửi lại OTP"}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Loading Indicator khi đang đối soát nhà mạng */}
-                  {submittingSim && (
-                    <div className="p-3 bg-purple-50/70 rounded-[12px] text-[11.5px] text-purple-900 leading-relaxed flex items-center gap-2 border border-purple-100 animate-pulse">
-                      <RefreshCw size={14} className="animate-spin text-purple-600 shrink-0" />
-                      <span>
-                        Đang đối soát thông tin thuê bao chính chủ với Cổng viễn thông {selectedCarrier?.carrierName}... Vui lòng đợi trong giây lát.
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Sticky Footer - Bước 2 */}
-                <div className="p-4 px-5 border-t border-slate-100 bg-white/95 backdrop-blur-xs flex items-center justify-end gap-2.5 shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.03)] rounded-b-[20px]">
-                  <button
-                    type="button"
-                    onClick={() => setAddSimStep(1)}
-                    disabled={submittingSim}
-                    className="px-5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-full text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    Quay lại
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submittingSim || addSimOtp.length < 4}
-                    className="px-6 py-2.5 bg-[#001743] hover:bg-[#00266B] text-white rounded-full text-xs font-bold shadow-sm cursor-pointer flex items-center gap-1.5 transition-all active:scale-95 disabled:opacity-50"
-                  >
-                    {submittingSim ? (
-                      <>
-                        <RefreshCw size={13} className="animate-spin" />
-                        <span>Đang đối soát...</span>
-                      </>
-                    ) : (
-                      <>
-                        <ShieldCheck size={14} />
-                        <span>Xác nhận & Thêm SIM chính chủ</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            )}
+                  </>
+                )}
+              </div>
+              <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 px-5 py-3.5 sm:px-6">
+                <button type="button" disabled={sendingOtp || submittingSim}
+                  onClick={() => {
+                    if (addSimStep === 1) {
+                      handleCloseAddModal();
+                    } else {
+                      setAddSimOtpError(null);
+                      setAddSimStep(1);
+                    }
+                  }}
+                  className="min-h-10 cursor-pointer rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">
+                  {addSimStep === 1 ? "Hủy" : "Quay lại"}
+                </button>
+                <button type="submit"
+                  disabled={addSimStep === 1
+                    ? sendingOtp || !isEkycVerified || !newSimNumber.trim()
+                    : submittingSim || addSimOtp.length < 4}
+                  className="min-h-10 cursor-pointer rounded-full bg-[#001743] px-4 text-sm font-semibold text-white hover:bg-[#00266B] disabled:cursor-not-allowed disabled:opacity-50">
+                  {addSimStep === 1
+                    ? sendingOtp ? "Đang gửi mã…" : "Gửi mã OTP"
+                    : submittingSim ? "Đang xác thực…" : "Xác thực SIM"}
+                </button>
+              </footer>
+            </form>
           </div>
         </div>
       )}

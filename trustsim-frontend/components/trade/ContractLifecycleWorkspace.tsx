@@ -41,9 +41,12 @@ import {
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import { ToastContainer, type ToastMessage } from "@/components/ui/Toast";
+import { ApiError } from "@/services/apiClient";
 import { authService } from "@/services/authService";
 import { uploadImageToCloudinary } from "@/services/cloudinaryService";
 import SigningSetupNotice from "@/components/signing/SigningSetupNotice";
+import { notificationHubService } from "@/services/notificationHubService";
+import { NotificationTypeEnum } from "@/services/notificationService";
 import { tradeService } from "@/services/tradeService";
 import { chatService } from "@/services/chatService";
 import { TradeDisputePanel } from "@/components/disputes/DisputeWorkspace";
@@ -207,14 +210,27 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
 
       const shouldLoadTransfer =
         nextTrade.status === "PendingTransfer" || nextTrade.status === "Completed";
+      let transferForbiddenMessage: string | null = null;
       const [nextContract, nextTransfer] = await Promise.all([
         tradeService.getContractPreview(nextTrade.id).catch(() => null),
         shouldLoadTransfer
-          ? tradeService.getSimTransferDetails(nextTrade.id).catch(() => null)
+          ? tradeService.getSimTransferDetails(nextTrade.id).catch((err) => {
+            if (err instanceof ApiError && err.status === 403) {
+              transferForbiddenMessage = err.message;
+            }
+            return null;
+          })
           : Promise.resolve(null),
       ]);
       setContract(nextContract);
       setTransfer(nextTransfer);
+      if (transferForbiddenMessage && !silent) {
+        notify({
+          type: "warning",
+          title: "Chưa mở khóa thông tin bàn giao SIM",
+          message: transferForbiddenMessage,
+        });
+      }
     } catch (error) {
       notify({
         type: "error",
@@ -253,6 +269,35 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
     return () => window.clearInterval(timer);
   }, [contract?.documentPdfUrl, contract?.isFullySigned, trade]);
 
+  // Làm mới URL PDF niêm phong ngay khi nhận SignalR CONTRACT_FULLY_SIGNED
+  useEffect(() => {
+    if (!trade?.id) return;
+    const currentTradeId = trade.id.toLowerCase();
+    const unsubscribe = notificationHubService.subscribeNotification((notif) => {
+      const isContractSealed =
+        notif.notificationType === NotificationTypeEnum.CONTRACT_FULLY_SIGNED ||
+        String(notif.notificationType ?? "").toUpperCase() === "CONTRACT_FULLY_SIGNED";
+      if (!isContractSealed) return;
+
+      let metaTradeId = "";
+      if (notif.metadataJson) {
+        try {
+          const parsed = JSON.parse(notif.metadataJson);
+          metaTradeId = String(parsed?.tradeId || parsed?.TradeId || "").toLowerCase();
+        } catch {
+          metaTradeId = "";
+        }
+      }
+      const refId = String(notif.referenceId || "").toLowerCase();
+      if (!refId || refId === currentTradeId || metaTradeId === currentTradeId) {
+        void loadData(true);
+      }
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [trade?.id, loadData]);
+
 
   const activeStage = trade ? getActiveStage(trade, transfer) : 0;
   const deadline = trade ? getDeadline(trade, activeStage) : null;
@@ -260,6 +305,8 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
   const isCancelled = Boolean(trade?.status?.startsWith("Cancelled"));
   const isBuyer = currentUser?.userId === trade?.buyerId;
   const isSeller = currentUser?.userId === trade?.sellerId;
+  const isAdmin = (currentUser?.role || "").toUpperCase() === "ADMIN";
+  const canVerifyIntegrity = isBuyer || isSeller || isAdmin;
   const hasSigned = isBuyer ? contract?.buyerSigned : isSeller ? contract?.sellerSigned : true;
 
   const statusMeta = trade
@@ -562,7 +609,7 @@ export default function ContractLifecycleWorkspace({ identifier }: { identifier:
               </div>
             </section>
 
-            {contract?.documentPdfUrl ? (
+            {contract?.documentPdfUrl && canVerifyIntegrity ? (
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                   <div className="flex gap-3">
@@ -663,7 +710,7 @@ function CurrentActionPanel(props: ActionPanelProps) {
   }
 
   if (trade.status === "PendingEscrow") {
-    return <section className="rounded-2xl border border-amber-200 bg-white p-6 shadow-sm"><div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center"><div><p className="text-xs font-bold text-amber-700">Việc cần làm tiếp theo</p><h2 className="mt-1 text-xl font-black text-[#001743]">Hoàn tất tiền ký quỹ</h2><p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">Hợp đồng chỉ mở ký khi toàn bộ giá trị giao dịch đã được giữ trong tài khoản Escrow.</p></div>{props.isBuyer && trade.auctionId ? <Link href={`/auctions/${trade.auctionId}/payment`} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#e4011e] px-5 py-3 text-sm font-bold text-white hover:bg-[#c9001a]"><WalletCards size={17} /> Đi đến thanh toán</Link> : <span className="rounded-xl bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">Đang chờ Buyer hoàn tất</span>}</div></section>;
+    return <section className="rounded-2xl border border-amber-200 bg-white p-6 shadow-sm"><div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center"><div><p className="text-xs font-bold text-amber-700">Việc cần làm tiếp theo</p><h2 className="mt-1 text-xl font-black text-[#001743]">Hoàn tất tiền ký quỹ</h2><p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">Hợp đồng chỉ mở ký khi toàn bộ giá trị giao dịch đã được giữ trong tài khoản ký quỹ.</p></div>{props.isBuyer && trade.auctionId ? <Link href={`/auctions/${trade.auctionId}/payment`} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#e4011e] px-5 py-3 text-sm font-bold text-white hover:bg-[#c9001a]"><WalletCards size={17} /> Đi đến thanh toán</Link> : <span className="rounded-xl bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">Đang chờ Buyer hoàn tất</span>}</div></section>;
   }
 
   if (trade.status === "PendingSignature") {
@@ -682,7 +729,7 @@ function CurrentActionPanel(props: ActionPanelProps) {
   }
 
   if (trade.status === "Completed") {
-    return <section className="rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm"><div className="flex gap-4"><div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><CheckCircle2 size={24} /></div><div><p className="text-xs font-bold text-emerald-700">Hồ sơ đã tất toán</p><h2 className="mt-1 text-xl font-black text-[#001743]">SIM đã sang tên, Escrow đã giải ngân</h2><p className="mt-2 text-sm leading-6 text-slate-600">Bạn có thể tải hợp đồng và biên bản thanh lý trong bộ hồ sơ điện tử phía dưới.</p></div></div></section>;
+    return <section className="rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm"><div className="flex gap-4"><div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><CheckCircle2 size={24} /></div><div><p className="text-xs font-bold text-emerald-700">Hồ sơ đã tất toán</p><h2 className="mt-1 text-xl font-black text-[#001743]">SIM đã sang tên, ký quỹ đã giải ngân</h2><p className="mt-2 text-sm leading-6 text-slate-600">Bạn có thể tải hợp đồng và biên bản thanh lý trong bộ hồ sơ điện tử phía dưới.</p></div></div></section>;
   }
 
   return <TransferEvidencePanel tradeId={trade.id} transfer={transfer} onRefresh={props.onRefresh} />;
@@ -706,7 +753,7 @@ function Party({ name, role, signed, self }: { name?: string; role: string; sign
 
 function ConfirmModal({ simNumber, escrowAmount, busy, onClose, onConfirm }: { simNumber: string; escrowAmount: number; busy: boolean; onClose: () => void; onConfirm: () => void }) {
   const [acknowledged, setAcknowledged] = useState(false);
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#001743]/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Xác nhận nghiệm thu"><div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"><div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><ShieldCheck size={24} /></div><h2 className="mt-4 text-xl font-black text-[#001743]">Xác nhận nghiệm thu và giải ngân?</h2><p className="mt-2 text-sm leading-6 text-slate-600">Bạn xác nhận SIM <strong>{simNumber}</strong> hoạt động bình thường và đã đứng tên chính chủ. Hệ thống sẽ phát hành biên bản thanh lý và giải ngân <strong>{money(escrowAmount)}</strong> theo cơ chế Escrow. Hành động này không thể hoàn tác.</p><label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} className="mt-0.5" /> Tôi đã kiểm tra SIM có sóng và thông tin chính chủ tại nhà mạng.</label><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={onClose} disabled={busy} className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700">Kiểm tra lại</button><button type="button" onClick={onConfirm} disabled={busy || !acknowledged} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{busy ? <LoaderCircle size={15} className="animate-spin" /> : <CheckCircle2 size={15} />} Xác nhận và giải ngân</button></div></div></div>;
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#001743]/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Xác nhận nghiệm thu"><div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"><div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><ShieldCheck size={24} /></div><h2 className="mt-4 text-xl font-black text-[#001743]">Xác nhận nghiệm thu và giải ngân?</h2><p className="mt-2 text-sm leading-6 text-slate-600">Bạn xác nhận SIM <strong>{simNumber}</strong> hoạt động bình thường và đã đứng tên chính chủ. Hệ thống sẽ phát hành biên bản thanh lý và giải ngân <strong>{money(escrowAmount)}</strong> theo cơ chế ký quỹ. Hành động này không thể hoàn tác.</p><label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} className="mt-0.5" /> Tôi đã kiểm tra SIM có sóng và thông tin chính chủ tại nhà mạng.</label><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={onClose} disabled={busy} className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700">Kiểm tra lại</button><button type="button" onClick={onConfirm} disabled={busy || !acknowledged} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{busy ? <LoaderCircle size={15} className="animate-spin" /> : <CheckCircle2 size={15} />} Xác nhận và giải ngân</button></div></div></div>;
 }
 
 function LoadingState() {

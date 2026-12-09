@@ -548,6 +548,9 @@ export const auctionService = {
    * Tính toán tiền cọc Người Bán (Seller Deposit) từ server dựa trên Giá khởi điểm
    */
   async calculateSellerDeposit(startingPrice: number): Promise<CalculateSellerDepositResultDto> {
+    if (!Number.isFinite(startingPrice) || startingPrice < 0) {
+      throw new Error("Giá khởi điểm không được là số âm.");
+    }
     const res = await apiFetch<CalculateSellerDepositResultDto>(
       `/Auctions/calculate-seller-deposit?startingPrice=${startingPrice}`
     );

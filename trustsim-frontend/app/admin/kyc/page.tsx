@@ -55,7 +55,17 @@ export default function KycReviewPage() {
       const response = await apiFetch<boolean>(`/Users/admin/kyc/${detail.id}/review`, { method: "POST", body: JSON.stringify({ status, rejectionReason: reason, expectedVersion: detail.reviewVersion, evidenceChecked: checked }) });
       if (!response.success) throw new Error(response.message || "Không thể duyệt hồ sơ.");
       setDetail(null); refresh(value => value + 1); setMessage(status === "VERIFIED" ? "Đã duyệt và cập nhật danh tính đã xác minh." : "Đã từ chối hồ sơ.");
-    } catch (err) { setError(err instanceof Error ? err.message : "Không thể duyệt hồ sơ."); }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Không thể duyệt hồ sơ.";
+      setError(msg);
+      if (
+        status === "VERIFIED" &&
+        !reason.trim() &&
+        (msg.toLowerCase().includes("tài khoản khác") || msg.toLowerCase().includes("trùng cccd"))
+      ) {
+        setReason("Số CMND/CCCD đã được xác thực cho một tài khoản khác trên hệ thống.");
+      }
+    }
     finally { setBusy(false); }
   }
   const original = extracted(detail?.ocrRawData);

@@ -15,8 +15,10 @@ import {
   markNotificationAsRead,
   getNotificationVisualMeta,
   getNotificationDestination,
+  extractValuationNotificationInfo,
   type NotificationItemDto,
 } from "@/services/notificationService";
+import { dispatchOpenValuationResult } from "@/services/aiValuationService";
 import { notificationHubService } from "@/services/notificationHubService";
 import {
   Bell,
@@ -638,6 +640,13 @@ export const Navbar: React.FC<NavbarProps> = () => {
               >
                 Hồ sơ cá nhân &amp; Quản lý ví
               </Link>
+              <Link
+                href="/profile?tab=settlements"
+                onClick={() => setMobileOpen(false)}
+                className="block rounded-xl p-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Ký quỹ &amp; quyền mua
+              </Link>
               <button
                 type="button"
                 onClick={async () => {
@@ -768,6 +777,14 @@ export function NotificationDropdown() {
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
       markNotificationAsRead(n.id).catch(() => {});
+    }
+    const valuationInfo = extractValuationNotificationInfo(n);
+    if (valuationInfo?.jobId) {
+      dispatchOpenValuationResult({
+        jobId: valuationInfo.jobId,
+        phoneNumber: valuationInfo.phoneNumber,
+        simNumberId: valuationInfo.simNumberId,
+      });
     }
     setOpen(false);
   };
@@ -978,7 +995,7 @@ export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isA
 
   const fetchWallet = () => {
     walletService
-      .getMyWallet()
+      .getMyWallet({ includeDemoDeposits: false })
       .then((data) => setWallet(data))
       .catch(() => {
         // Fallback gracefully
@@ -1017,7 +1034,10 @@ export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isA
       />
       <div ref={dropdownRef} style={{ position: "relative" }}>
         <button
-          onClick={() => setOpen(!open)}
+          onClick={() => {
+            if (!open) fetchWallet();
+            setOpen(!open);
+          }}
           style={{
             display: "flex",
             alignItems: "center",
@@ -1167,6 +1187,7 @@ export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isA
             {[
               { icon: <Icons.User />, label: "Hồ sơ cá nhân", href: "/profile" },
               { icon: <Icons.Gavel />, label: "Đấu giá của tôi", href: "/profile?tab=bids" },
+              { icon: <Icons.FileText />, label: "Ký quỹ & quyền mua", href: "/profile?tab=settlements" },
               { icon: <Icons.SimCard />, label: "SIM đã sở hữu", href: "/profile?tab=auctions" },
               { icon: <Icons.Wallet />, label: "Lịch sử biến động ví", href: "/profile?tab=transactions" },
               { icon: <Icons.FileText />, label: "Hợp đồng điện tử", href: "/profile?tab=contracts" },

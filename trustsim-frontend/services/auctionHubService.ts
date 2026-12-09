@@ -15,6 +15,12 @@ class AuctionHubService {
   private joinedAuctionId: string | null = null;
   private inListingFeed: boolean = false;
   private connectionPromise: Promise<signalR.HubConnection> | null = null;
+  private listingStatusHandler:
+    | ((auctionId: string, status: string, winnerId?: string, finalPrice?: number) => void)
+    | null = null;
+  private auctionStatusHandler:
+    | ((auctionId: string, status: string, winnerId?: string, finalPrice?: number) => void)
+    | null = null;
 
   /**
    * Đảm bảo đối tượng HubConnection luôn được tạo đồng bộ
@@ -138,18 +144,37 @@ class AuctionHubService {
   }
 
   /**
-   * Tham gia phòng theo dõi phiên đấu giá cụ thể
+   * Tham gia phòng theo dõi phiên đấu giá cụ thể.
+   * Luôn rời phòng cũ (LeaveAuctionGroup) trước khi tham gia phòng mới để tránh nhận nhầm ReceiveAuctionFailed.
    */
   public async joinAuction(auctionId: string) {
     if (!auctionId) return;
     const cleanId = auctionId.trim().toLowerCase();
+    const previousJoinedId = this.joinedAuctionId;
     this.currentAuctionId = cleanId;
 
     if (
-      this.joinedAuctionId === cleanId &&
+      previousJoinedId === cleanId &&
       this.connection?.state === signalR.HubConnectionState.Connected
     ) {
       return;
+    }
+
+    if (
+      previousJoinedId &&
+      previousJoinedId !== cleanId &&
+      this.connection?.state === signalR.HubConnectionState.Connected
+    ) {
+      try {
+        await this.connection.invoke("LeaveAuctionGroup", previousJoinedId);
+        console.log(`[SignalR] Đã rời phòng đấu giá cũ trước khi chuyển: auction_${previousJoinedId}`);
+      } catch (err) {
+        console.warn(`[SignalR] Lỗi khi rời phòng cũ auction_${previousJoinedId}:`, err);
+      } finally {
+        if (this.joinedAuctionId === previousJoinedId) {
+          this.joinedAuctionId = null;
+        }
+      }
     }
 
     await this.invokeJoinAuction(cleanId);
@@ -162,13 +187,12 @@ class AuctionHubService {
     if (!auctionId) return;
     const cleanId = auctionId.trim().toLowerCase();
 
-    // Nếu người dùng đã chuyển sang auction khác hoặc đã rời, tránh ngắt auction mới
-    if (this.currentAuctionId && this.currentAuctionId !== cleanId) {
-      return;
+    if (this.currentAuctionId === cleanId) {
+      this.currentAuctionId = null;
     }
-
-    this.currentAuctionId = null;
-    this.joinedAuctionId = null;
+    if (this.joinedAuctionId === cleanId) {
+      this.joinedAuctionId = null;
+    }
 
     try {
       if (this.connection && this.connection.state === signalR.HubConnectionState.Connected) {
@@ -221,13 +245,30 @@ class AuctionHubService {
   }
 
   /**
-   * Đăng ký lắng nghe sự kiện thay đổi trạng thái phiên
+   * Đăng ký lắng nghe sự kiện thay đổi trạng thái phiên (trang chi tiết phiên)
    */
   public onAuctionStatusChanged(
     callback: (auctionId: string, status: string, winnerId?: string, finalPrice?: number) => void
   ) {
     const conn = this.getConnection();
-    conn.off("ReceiveAuctionStatusChanged");
+    if (this.auctionStatusHandler) {
+      conn.off("ReceiveAuctionStatusChanged", this.auctionStatusHandler);
+    }
+    this.auctionStatusHandler = callback;
+    conn.on("ReceiveAuctionStatusChanged", callback);
+  }
+
+  /**
+   * Đăng ký lắng nghe sự kiện thay đổi trạng thái phiên trên kênh danh sách (auctions_listing)
+   */
+  public onListingStatusChanged(
+    callback: (auctionId: string, status: string, winnerId?: string, finalPrice?: number) => void
+  ) {
+    const conn = this.getConnection();
+    if (this.listingStatusHandler) {
+      conn.off("ReceiveAuctionStatusChanged", this.listingStatusHandler);
+    }
+    this.listingStatusHandler = callback;
     conn.on("ReceiveAuctionStatusChanged", callback);
   }
 
@@ -283,7 +324,10 @@ class AuctionHubService {
     if (!this.connection) return;
     this.connection.off("ReceiveNewBid");
     this.connection.off("ReceiveAuctionExtended");
-    this.connection.off("ReceiveAuctionStatusChanged");
+    if (this.auctionStatusHandler) {
+      this.connection.off("ReceiveAuctionStatusChanged", this.auctionStatusHandler);
+      this.auctionStatusHandler = null;
+    }
     this.connection.off("ReceiveAuctionEnded");
     this.connection.off("ReceiveAuctionFailed");
     this.connection.off("ReceiveAuctionNotification");
@@ -296,6 +340,10 @@ class AuctionHubService {
   public removeListingListeners() {
     if (!this.connection) return;
     this.connection.off("ReceiveNewAuctionCreated");
+    if (this.listingStatusHandler) {
+      this.connection.off("ReceiveAuctionStatusChanged", this.listingStatusHandler);
+      this.listingStatusHandler = null;
+    }
   }
 
   /**

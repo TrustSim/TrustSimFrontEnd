@@ -122,6 +122,162 @@ export interface TransferProofDto {
   submittedByUserId: string;
   withdrawnAt?: string | null;
   images: TransferProofImageDto[];
+  version?: number;
+  updatedAt?: string | null;
+  assignedToUserId?: string | null;
+  assignedToDisplayName?: string | null;
+  claimedAt?: string | null;
+  reviewDueAt?: string | null;
+  isPriority?: boolean;
+}
+
+export type TransferProofQueueView = "UNASSIGNED" | "MINE" | "OVERDUE" | "PRIORITY";
+
+export interface TransferProofReviewCapabilitiesDto {
+  canClaim: boolean;
+  canReview: boolean;
+  canReassign: boolean;
+  canUnassign: boolean;
+  canSetPriority: boolean;
+}
+
+export interface TransferProofReviewStateDto {
+  proofId: string;
+  proofStatus: string;
+  version: number;
+  updatedAt: string;
+  assignedToUserId?: string | null;
+  assignedToDisplayName?: string | null;
+  claimedAt?: string | null;
+  reviewDueAt?: string | null;
+  isPriority: boolean;
+  priorityReason?: string | null;
+  prioritySetAt?: string | null;
+  isOverdue: boolean;
+  serverTimeUtc: string;
+  capabilities: TransferProofReviewCapabilitiesDto;
+}
+
+export interface TransferProofConflictDataDto {
+  code?: string;
+  latest?: TransferProofReviewStateDto;
+}
+
+export interface TransferProofReviewEventDto {
+  id: string;
+  transferProofId: string;
+  actorUserId: string;
+  actorDisplayName: string;
+  action: string;
+  reason?: string | null;
+  fromStatus?: string | null;
+  toStatus?: string | null;
+  fromAssigneeUserId?: string | null;
+  toAssigneeUserId?: string | null;
+  oldReviewDueAt?: string | null;
+  newReviewDueAt?: string | null;
+  proofVersion: number;
+  metadataJson?: string | null;
+  occurredAtUtc: string;
+}
+
+export interface TransferProofQueueItemDto {
+  proofId: string;
+  auctionId: string;
+  tradeId: string;
+  tradeTransactionCode: string;
+  auctionCode: string;
+  simPhoneNumber: string;
+  proofType: 'SELLER_HANDOVER' | 'BUYER_RECEIPT' | string;
+  proofStatus: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  assignedToUserId?: string | null;
+  assignedToDisplayName?: string | null;
+  claimedAt?: string | null;
+  reviewDueAt?: string | null;
+  isPriority: boolean;
+  priorityReason?: string | null;
+  prioritySetAt?: string | null;
+  isOverdue: boolean;
+  imageCount: number;
+  description?: string | null;
+  submittedByUserId: string;
+  submitterDisplayName: string;
+  serverTimeUtc: string;
+  capabilities: TransferProofReviewCapabilitiesDto;
+}
+
+export interface TransferProofQueueResponseDto {
+  view: TransferProofQueueView | string;
+  pageIndex: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  serverTimeUtc: string;
+  items: TransferProofQueueItemDto[];
+}
+
+export interface TransferProofEventsResponseDto {
+  proofId: string;
+  pageIndex: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  serverTimeUtc: string;
+  items: TransferProofReviewEventDto[];
+}
+
+export interface TransferProofReviewDetailDto {
+  state: TransferProofReviewStateDto;
+  auctionId: string;
+  tradeId?: string | null;
+  tradeTransactionCode?: string | null;
+  auctionCode?: string | null;
+  simPhoneNumber?: string | null;
+  proofType: 'SELLER_HANDOVER' | 'BUYER_RECEIPT' | string;
+  description?: string | null;
+  rejectionReason?: string | null;
+  submittedByUserId: string;
+  submitterDisplayName: string;
+  verifiedByAdminId?: string | null;
+  verifiedAt?: string | null;
+  withdrawnAt?: string | null;
+  createdAt: string;
+  images: TransferProofImageDto[];
+  events: {
+    items: TransferProofReviewEventDto[];
+    pageIndex: number;
+    pageSize: number;
+    totalCount: number;
+    totalPages: number;
+    hasPreviousPage?: boolean;
+    hasNextPage?: boolean;
+  };
+}
+
+export interface ReassignTransferProofRequest {
+  assigneeUserId: string;
+  reason: string;
+  reviewDueAt?: string | null;
+  expectedVersion?: number | null;
+}
+
+export interface UnassignTransferProofRequest {
+  reason: string;
+  expectedVersion?: number | null;
+}
+
+export interface SetTransferProofPriorityRequest {
+  isPriority: boolean;
+  reason: string;
+  expectedVersion?: number | null;
+}
+
+export interface WithdrawTransferProofRequest {
+  expectedVersion?: number | null;
+  reason?: string | null;
 }
 
 export interface PendingTransferReviewDto {
@@ -154,6 +310,7 @@ export interface PendingTransferReviewDto {
 export interface ReviewSimTransferProofRequest {
   isApproved: boolean;
   rejectionReason?: string | null;
+  expectedVersion?: number | null;
 }
 
 export interface SimTransferDetailsDto {

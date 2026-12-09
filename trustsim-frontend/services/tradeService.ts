@@ -9,6 +9,15 @@ import type {
   PendingTransferReviewDto,
   ReviewSimTransferProofRequest,
   VerifyContractIntegrityResponse,
+  TransferProofQueueView,
+  TransferProofQueueResponseDto,
+  TransferProofReviewDetailDto,
+  TransferProofReviewStateDto,
+  TransferProofEventsResponseDto,
+  ReassignTransferProofRequest,
+  UnassignTransferProofRequest,
+  SetTransferProofPriorityRequest,
+  WithdrawTransferProofRequest,
 } from "@/types/trade";
 import type { PagedResult } from "@/types/common";
 import { withQuery } from "./queryParams";
@@ -123,10 +132,27 @@ export const tradeService = {
     throw new Error(response.data.message || 'Không thể nộp hồ sơ.');
   },
 
-  async withdrawProof(proofId: string): Promise<SimTransferDetailsDto> {
-    const response = await apiFetch<SimTransferDetailsDto>(`/SimTransfers/proofs/${proofId}/withdraw`, { method: 'POST' });
+  async withdrawProof(
+    proofId: string,
+    expectedVersion?: number | null,
+    reason?: string | null
+  ): Promise<SimTransferDetailsDto> {
+    const bodyPayload: WithdrawTransferProofRequest = {};
+    if (typeof expectedVersion === "number" && Number.isInteger(expectedVersion) && expectedVersion >= 1) {
+      bodyPayload.expectedVersion = expectedVersion;
+    }
+    if (reason?.trim()) {
+      bodyPayload.reason = reason.trim();
+    }
+    const response = await apiFetch<SimTransferDetailsDto>(
+      `/SimTransfers/proofs/${encodeURIComponent(proofId)}/withdraw`,
+      {
+        method: "POST",
+        body: JSON.stringify(bodyPayload),
+      }
+    );
     if (response.success && response.data) return response.data;
-    throw new Error(response.message || 'Không thể thu hồi hồ sơ.');
+    throw new Error(response.message || "Không thể thu hồi hồ sơ.");
   },
 
   async submitTransferProof(
@@ -162,15 +188,206 @@ export const tradeService = {
     transferProofId: string,
     payload: ReviewSimTransferProofRequest
   ): Promise<SimTransferDetailsDto> {
+    const bodyPayload: ReviewSimTransferProofRequest = {
+      isApproved: payload.isApproved,
+      rejectionReason: payload.isApproved ? null : payload.rejectionReason?.trim() || null,
+    };
+    if (
+      typeof payload.expectedVersion === "number" &&
+      Number.isInteger(payload.expectedVersion) &&
+      payload.expectedVersion >= 1
+    ) {
+      bodyPayload.expectedVersion = payload.expectedVersion;
+    }
+
     const res = await apiFetch<SimTransferDetailsDto>(
       `/SimTransfers/admin/proofs/${encodeURIComponent(transferProofId)}/review`,
       {
         method: "POST",
-        body: JSON.stringify(payload),
+        body: JSON.stringify(bodyPayload),
       }
     );
     if (res.data) return res.data;
     throw new Error(res.message || "Không thể xử lý kiểm duyệt bộ bằng chứng");
+  },
+
+  /** [Admin / Consultant] Lấy hàng đợi duyệt hồ sơ phân trang theo 4 view: UNASSIGNED | MINE | OVERDUE | PRIORITY */
+  async getProofReviewQueue(params?: {
+    view?: TransferProofQueueView;
+    pageIndex?: number;
+    pageSize?: number;
+    auctionId?: string;
+    keyword?: string;
+  }): Promise<TransferProofQueueResponseDto> {
+    const res = await apiFetch<TransferProofQueueResponseDto>(
+      withQuery("/SimTransfers/admin/proof-reviews", {
+        view: params?.view ?? "UNASSIGNED",
+        pageIndex: params?.pageIndex ?? 1,
+        pageSize: params?.pageSize ?? 20,
+        auctionId: params?.auctionId,
+        keyword: params?.keyword?.trim() || undefined,
+      })
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể tải hàng đợi duyệt bằng chứng");
+  },
+
+  /** [Admin / Consultant] Xem chi tiết trạng thái khóa mềm + timeline audit của một hồ sơ */
+  async getProofReviewDetail(
+    proofId: string,
+    eventsPageIndex = 1,
+    eventsPageSize = 20
+  ): Promise<TransferProofReviewDetailDto> {
+    const res = await apiFetch<TransferProofReviewDetailDto>(
+      withQuery(`/SimTransfers/admin/proof-reviews/${encodeURIComponent(proofId)}`, {
+        eventsPageIndex,
+        eventsPageSize,
+      })
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể tải chi tiết hồ sơ duyệt");
+  },
+
+  /** [Admin / Consultant] Lấy lịch sử sự kiện kiểm toán phân trang của hồ sơ */
+  async getProofReviewEvents(
+    proofId: string,
+    pageIndex = 1,
+    pageSize = 20
+  ): Promise<TransferProofEventsResponseDto> {
+    const res = await apiFetch<TransferProofEventsResponseDto>(
+      withQuery(`/SimTransfers/admin/proof-reviews/${encodeURIComponent(proofId)}/events`, {
+        pageIndex,
+        pageSize,
+      })
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể tải lịch sử kiểm toán hồ sơ");
+  },
+
+  /** [Admin / Consultant] Ghi nhận sự kiện OPENED (chống trùng theo openRequestId) */
+  async openProofReview(
+    proofId: string,
+    openRequestId: string
+  ): Promise<TransferProofReviewDetailDto> {
+    const res = await apiFetch<TransferProofReviewDetailDto>(
+      `/SimTransfers/admin/proof-reviews/${encodeURIComponent(proofId)}/open`,
+      {
+        method: "POST",
+        body: JSON.stringify({ openRequestId }),
+      }
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể mở hồ sơ kiểm duyệt");
+  },
+
+  /** [Admin / Consultant] Nhận duyệt (Claim) phiên đấu giá & hồ sơ PENDING */
+  async claimProofReview(
+    proofId: string,
+    expectedVersion?: number | null
+  ): Promise<TransferProofReviewStateDto> {
+    const bodyPayload: { expectedVersion?: number } = {};
+    if (typeof expectedVersion === "number" && Number.isInteger(expectedVersion) && expectedVersion >= 1) {
+      bodyPayload.expectedVersion = expectedVersion;
+    }
+    const res = await apiFetch<TransferProofReviewStateDto>(
+      `/SimTransfers/admin/proof-reviews/${encodeURIComponent(proofId)}/claim`,
+      {
+        method: "POST",
+        body: JSON.stringify(bodyPayload),
+      }
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể nhận duyệt (Claim) hồ sơ");
+  },
+
+  /** [Admin] Chuyển toàn bộ phiên duyệt bằng chứng sang nhân viên khác */
+  async reassignProofReview(
+    proofId: string,
+    payload: ReassignTransferProofRequest
+  ): Promise<TransferProofReviewStateDto> {
+    const bodyPayload: ReassignTransferProofRequest = {
+      assigneeUserId: payload.assigneeUserId,
+      reason: payload.reason.trim(),
+      reviewDueAt: payload.reviewDueAt ?? null,
+    };
+    if (
+      typeof payload.expectedVersion === "number" &&
+      Number.isInteger(payload.expectedVersion) &&
+      payload.expectedVersion >= 1
+    ) {
+      bodyPayload.expectedVersion = payload.expectedVersion;
+    }
+    const res = await apiFetch<TransferProofReviewStateDto>(
+      `/SimTransfers/admin/proof-reviews/${encodeURIComponent(proofId)}/reassign`,
+      {
+        method: "POST",
+        body: JSON.stringify(bodyPayload),
+      }
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể chuyển người xử lý hồ sơ");
+  },
+
+  /** [Admin] Mở khóa toàn bộ phiên về hàng đợi chung UNASSIGNED */
+  async unassignProofReview(
+    proofId: string,
+    payload: UnassignTransferProofRequest
+  ): Promise<TransferProofReviewStateDto> {
+    const bodyPayload: UnassignTransferProofRequest = {
+      reason: payload.reason.trim(),
+    };
+    if (
+      typeof payload.expectedVersion === "number" &&
+      Number.isInteger(payload.expectedVersion) &&
+      payload.expectedVersion >= 1
+    ) {
+      bodyPayload.expectedVersion = payload.expectedVersion;
+    }
+    const res = await apiFetch<TransferProofReviewStateDto>(
+      `/SimTransfers/admin/proof-reviews/${encodeURIComponent(proofId)}/unassign`,
+      {
+        method: "POST",
+        body: JSON.stringify(bodyPayload),
+      }
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể mở khóa hồ sơ về hàng đợi");
+  },
+
+  /** [Admin] Bật/tắt cờ ưu tiên thủ công cho hồ sơ PENDING */
+  async setProofReviewPriority(
+    proofId: string,
+    payload: SetTransferProofPriorityRequest
+  ): Promise<TransferProofReviewStateDto> {
+    const bodyPayload: SetTransferProofPriorityRequest = {
+      isPriority: payload.isPriority,
+      reason: payload.reason.trim(),
+    };
+    if (
+      typeof payload.expectedVersion === "number" &&
+      Number.isInteger(payload.expectedVersion) &&
+      payload.expectedVersion >= 1
+    ) {
+      bodyPayload.expectedVersion = payload.expectedVersion;
+    }
+    const res = await apiFetch<TransferProofReviewStateDto>(
+      `/SimTransfers/admin/proof-reviews/${encodeURIComponent(proofId)}/priority`,
+      {
+        method: "POST",
+        body: JSON.stringify(bodyPayload),
+      }
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể cập nhật trạng thái ưu tiên");
+  },
+
+  /** [Bên Bán / Bên Mua / Admin / Consultant đã Claim] Tải nội dung ảnh bằng chứng qua API bảo mật (Bearer + Cookie) */
+  async getProofImageBlob(transferProofId: string, imageId: string): Promise<Blob> {
+    const response = await apiClient.get<Blob>(
+      `/api/SimTransfers/proofs/${encodeURIComponent(transferProofId)}/images/${encodeURIComponent(imageId)}/content`,
+      { responseType: "blob" }
+    );
+    return response.data;
   },
 
   /** Người mua xác nhận đã nhận SIM chính chủ, hoàn tất giải ngân tiền ký quỹ */

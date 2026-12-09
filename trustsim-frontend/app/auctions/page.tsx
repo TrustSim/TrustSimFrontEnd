@@ -399,6 +399,24 @@ export default function AuctionsPage() {
             }
           }
         });
+        auctionHubService.onListingStatusChanged((changedAuctionId, newStatus, _winnerId, finalPrice) => {
+          if (!isMounted || !changedAuctionId) return;
+          const targetId = changedAuctionId.toLowerCase();
+          const normalizedStatus = String(newStatus || "").toUpperCase();
+          setAuctions((prev) =>
+            prev.map((item) => {
+              if (item.id.toLowerCase() !== targetId) return item;
+              return {
+                ...item,
+                auctionStatus: normalizedStatus as AuctionDto["auctionStatus"],
+                currentPrice:
+                  typeof finalPrice === "number" && finalPrice > 0
+                    ? finalPrice
+                    : item.currentPrice,
+              };
+            })
+          );
+        });
       } catch (err) {
         console.warn("[SignalR] Lỗi kết nối listing feed:", err);
       }
@@ -557,24 +575,29 @@ export default function AuctionsPage() {
               Đấu giá minh bạch theo thời gian thực · Ký quỹ 100% và hoàn cọc tự động khi không trúng.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setGuideOpen(true)}
-            className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-[rgba(0,23,67,0.12)] bg-[#F4F6FF] px-5 text-sm font-semibold text-[#001743] transition-colors hover:border-[#4C5FD5] hover:bg-white focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[rgba(76,95,213,0.35)] focus-visible:outline-offset-2"
-          >
-            <BookOpen size={16} className="text-[#4C5FD5]" aria-hidden="true" />
-            <span>Luật &amp; hướng dẫn tham gia</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <AuctionAlertManager
+              initial={{
+                carrierId: carrierFilter === "all" ? null : carrierFilter,
+                categoryId: categoryFilter === "all" ? null : categoryFilter,
+                auctionType: typeFilter === "all" ? null : typeFilter === "english" ? 0 : 1,
+                minPrice: selectedPrice.min,
+                maxPrice: selectedPrice.max,
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-[rgba(0,23,67,0.12)] bg-[#F4F6FF] px-5 text-sm font-semibold text-[#001743] transition-colors hover:border-[#4C5FD5] hover:bg-white focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[rgba(76,95,213,0.35)] focus-visible:outline-offset-2"
+            >
+              <BookOpen size={16} className="text-[#4C5FD5]" aria-hidden="true" />
+              <span>Luật &amp; hướng dẫn tham gia</span>
+            </button>
+          </div>
         </div>
       </section>
 
       {/* ═══ 2. FILTER BAR (ROW 1: SEARCH + STATUS + FILTER TOGGLE) ═══ */}
-      <div className="mx-auto max-w-[1180px] px-4 pb-3"><AuctionAlertManager initial={{
-        carrierId: carrierFilter === 'all' ? null : carrierFilter,
-        categoryId: categoryFilter === 'all' ? null : categoryFilter,
-        auctionType: typeFilter === 'all' ? null : typeFilter === 'english' ? 0 : 1,
-        minPrice: selectedPrice.min, maxPrice: selectedPrice.max,
-      }} /></div>
       <section className="sticky top-[68px] z-30 px-3 sm:px-6 py-2.5 backdrop-blur-xl bg-[#F7F8FD]/90 border-b border-[rgba(0,23,67,0.06)]">
         <div ref={filterToolbarRef} className="mx-auto max-w-[1180px] space-y-2.5">
           {/* Row 1: Search Input + Status Tabs + Expandable Filter Toggle */}

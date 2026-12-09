@@ -39,11 +39,11 @@ export const walletService = {
   // ─── User Wallet ──────────────────────────────────────────────────────────
 
   /** Lấy thông tin ví và số dư của tài khoản đang đăng nhập */
-  async getMyWallet(): Promise<WalletDto> {
+  async getMyWallet({ includeDemoDeposits = true } = {}): Promise<WalletDto> {
     const res = await apiFetch<WalletDto>("/Wallets/me");
     if (res.data) {
       // Demo-only overlay: không ghi dữ liệu giả lập vào backend.
-      const demoAmount = getDemoDepositTotal();
+      const demoAmount = includeDemoDeposits ? getDemoDepositTotal() : 0;
       if (demoAmount > 0) {
         return {
           ...res.data,
