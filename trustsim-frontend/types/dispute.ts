@@ -32,6 +32,8 @@ export interface DisputeTicketDto {
   resolvedAt?: string | null;
   capabilities: { canClaim: boolean; canResolve: boolean; canReassign: boolean; canUnassign: boolean; canSetPriority: boolean; canAddNote: boolean; canAddEvidence: boolean };
   hold?: DisputeHold | null;
+  evidenceRequest?: DisputeEvidenceRequest | null;
+  resolution?: { isResolved: boolean; financialStatus: string; settlement?: DisputeSettlement | null };
   proofs: DisputeEvidence[];
 }
 
@@ -53,7 +55,14 @@ export interface DisputeHold { id: string; ticketId: string; tradeId: string; ve
 export interface DisputeEvidence { id: string; uploadedByUserId: string; uploadedAtUtc: string; fileName: string; contentType: string; size: number; description?: string; contentUrl: string }
 export interface DisputeEvent { id: string; action: string; reason?: string; occurredAtUtc: string; ticketVersion: number; actorDisplayName?: string; isInternal: boolean }
 export interface DisputeEligibility { canCreateDispute: boolean; reason?: string; existingDisputeId?: string; isOnHold: boolean }
-export interface DisputeMutation { expectedVersion?: number; assigneeUserId?: string; reason?: string; reviewDueAt?: string; isPriority?: boolean; requestId?: string; assetIds?: string[] }
+export interface DisputeMutation { expectedVersion?: number; assigneeUserId?: string; reason?: string; reviewDueAt?: string; isPriority?: boolean; requestId?: string; assetIds?: string[]; evidenceParty?: string; evidenceDueAt?: string }
+export interface DisputeEvidenceRequest { party: "BUYER" | "SELLER" | "BOTH"; instructions: string; dueAt: string; isAnswered: boolean }
+export interface DisputeSettlement { action: "BUYER_REFUND" | "SELLER_PAYOUT"; recipientAmount: number; settledAtUtc: string }
+export interface DisputeSettlementPreview {
+  expectedVersion: number; expectedHoldVersion?: number | null;
+  canSettle: boolean; blockedReason?: string | null; allowedAction?: DisputeSettlement["action"] | null;
+  escrowAmount: number; platformFeeAmount: number; recipientAmount: number;
+}
 
 export interface DisputeFilter extends BaseQueryFilter<DisputeTicketSortBy> {
   status?: DisputeStatus | string;

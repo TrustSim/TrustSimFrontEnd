@@ -12,6 +12,9 @@ const REFRESH_LOCK_NAME = "trustsim-auth-refresh";
 const refreshClient = axios.create({
   baseURL: getApiBaseUrl(),
   withCredentials: true,
+  headers: {
+    "ngrok-skip-browser-warning": "true",
+  },
 });
 
 let refreshPromise: Promise<AuthResponseDto> | null = null;

@@ -55,6 +55,7 @@ export interface AuctionDto {
   extensionDurationSeconds: number;
   dutchDecreaseAmount?: number;
   dutchDecreaseIntervalSeconds?: number;
+  requireMinTwoParticipants?: boolean;
   dutchNextPrice?: number | null;
   dutchIsFloorReached?: boolean;
   formatRhythmName?: string;
@@ -227,6 +228,7 @@ export interface CreateAuctionPayload {
   maxPriceGapRatioForRunnerUp?: number;
   minimumUniqueBiddersForRunnerUp?: number;
   requireSellerApprovalForRunnerUp?: boolean;
+  requireMinTwoParticipants?: boolean;
   // Dutch Auction Rules
   dutchDecreaseAmount?: number;
   dutchDecreaseIntervalSeconds?: number;

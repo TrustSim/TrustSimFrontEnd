@@ -376,6 +376,7 @@ export async function importAdminSims(
 // ─── Ownership Verification & User SIM Management ────────────────────────────
 
 export interface SendOtpResponseDto {
+  isDemoFallback?: boolean;
   isSuccess: boolean;
   message: string;
   cooldownSeconds: number;
@@ -461,10 +462,10 @@ export async function sendSimOwnershipOtp(phoneNumber: string): Promise<SendOtpR
     method: "POST",
     body: JSON.stringify({ phoneNumber: cleanPhone }),
   });
-  if (!res.data && !res.success) {
-    throw new Error(res.message || "Không thể gửi mã xác thực OTP. Vui lòng thử lại sau.");
+  if (!res.data?.isSuccess) {
+    throw new Error(res.data?.message || res.message || "Không thể gửi mã xác thực OTP. Vui lòng thử lại sau.");
   }
-  return res.data || { isSuccess: true, message: res.message || "Đã gửi mã OTP", cooldownSeconds: 60, expiryMinutes: 5 };
+  return res.data;
 }
 
 /**

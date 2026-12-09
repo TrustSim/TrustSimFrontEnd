@@ -1,14 +1,9 @@
 import { apiFetch } from "./apiClient";
+import { getApiBaseUrl } from "./apiConfig";
 import { ensureFreshAccessToken } from "./authSession";
 import { withQuery } from "./queryParams";
 import type { PagedResult } from "@/types/common";
 import type { ConsultationMessageQueryFilter, ConsultationSessionQueryFilter } from "@/types/api-filters";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ||
-  (typeof window !== "undefined" && window.location.protocol === "https:"
-    ? "https://localhost:7120/api"
-    : "http://localhost:5130/api");
 
 export interface ChatConsultationRequest {
   sessionId?: string;
@@ -72,10 +67,13 @@ export async function streamChatConsultation(
   onEvent: (event: ChatConsultationStreamEvent) => void,
   signal?: AbortSignal
 ): Promise<void> {
-  const url = `${API_BASE_URL}/ai/consultant/chat/stream`;
+  const baseUrl = getApiBaseUrl().replace(/\/+$/, "");
+  const url = `${baseUrl}/api/ai/consultant/chat/stream`;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    Accept: "text/event-stream",
+    "ngrok-skip-browser-warning": "true",
   };
 
   const token = await ensureFreshAccessToken(60);

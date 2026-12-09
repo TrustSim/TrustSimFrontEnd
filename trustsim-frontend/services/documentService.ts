@@ -142,7 +142,7 @@ export interface IngestDocumentPayload {
 export async function ingestDocumentFromUrl(
   payload: IngestDocumentPayload
 ): Promise<IngestDocumentResponseDto> {
-  const res = await apiFetch<IngestDocumentResponseDto>("/ai/documents/ingest", {
+  const res = await apiFetch<IngestDocumentResponseDto>("/Documents/ai/ingest", {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -158,7 +158,7 @@ export async function ingestDocumentFromUrl(
 export async function uploadDocumentFile(
   formData: FormData
 ): Promise<IngestDocumentResponseDto> {
-  const res = await apiFetch<IngestDocumentResponseDto>("/ai/documents/upload", {
+  const res = await apiFetch<IngestDocumentResponseDto>("/Documents/ai/upload", {
     method: "POST",
     body: formData,
   });
@@ -174,7 +174,7 @@ export async function uploadDocumentFile(
 export async function getDocumentIngestStatus(
   id: string
 ): Promise<IngestDocumentResponseDto> {
-  const res = await apiFetch<IngestDocumentResponseDto>(`/ai/documents/${id}/status`);
+  const res = await apiFetch<IngestDocumentResponseDto>(`/Documents/ai/${id}/status`);
   if (!res.data) {
     throw new Error(res.message || "Không thể lấy trạng thái xử lý tài liệu.");
   }

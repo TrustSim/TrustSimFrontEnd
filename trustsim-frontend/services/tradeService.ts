@@ -218,6 +218,8 @@ export const tradeService = {
     pageSize?: number;
     auctionId?: string;
     keyword?: string;
+    sortBy?: string;
+    sortOrder?: "asc" | "desc";
   }): Promise<TransferProofQueueResponseDto> {
     const res = await apiFetch<TransferProofQueueResponseDto>(
       withQuery("/SimTransfers/admin/proof-reviews", {
@@ -226,6 +228,8 @@ export const tradeService = {
         pageSize: params?.pageSize ?? 20,
         auctionId: params?.auctionId,
         keyword: params?.keyword?.trim() || undefined,
+        sortBy: params?.sortBy || undefined,
+        sortOrder: params?.sortOrder || undefined,
       })
     );
     if (res.data) return res.data;

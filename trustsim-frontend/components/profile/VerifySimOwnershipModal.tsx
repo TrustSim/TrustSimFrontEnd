@@ -69,8 +69,8 @@ export default function VerifySimOwnershipModal({
       setCooldown(res.cooldownSeconds || 60);
       setStep(2);
       addToast({
-        type: "success",
-        title: "Đã gửi mã OTP",
+        type: res.isDemoFallback ? "info" : "success",
+        title: res.isDemoFallback ? "Mã OTP dùng cho demo" : "Đã gửi mã OTP",
         message: res.message || `Mã OTP đã được gửi tới số ${sim.simNumber}. Vui lòng kiểm tra tin nhắn.`,
       });
     } catch (err: any) {

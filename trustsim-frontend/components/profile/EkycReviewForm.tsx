@@ -26,8 +26,8 @@ export default function EkycReviewForm({ result, frontPreview, backPreview, busy
   }}>
     <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
       <h3 className="font-bold text-[#001743]">Kiểm tra thông tin định danh</h3>
-      <p className="mt-2 text-sm text-slate-700">Đối chiếu với ảnh giấy tờ và sửa những chỗ AI đọc chưa đúng. Nếu thông tin được chỉnh sửa hoặc hồ sơ chưa đạt điều kiện tự động, chuyên viên sẽ kiểm tra.</p>
-      <p className="mt-2 text-xs text-slate-600">{result.reviewExpiresAt ? `Gửi trước ${new Date(result.reviewExpiresAt).toLocaleTimeString("vi-VN")}.` : "Vui lòng phân tích lại để tạo phiên mới."}</p>
+      <p className="mt-2 text-sm text-slate-700">Ảnh khuôn mặt đã đạt ngưỡng tự động (≥ 80%). Hãy đối chiếu kỹ thông tin AI trích xuất với ảnh CCCD. Nếu dữ liệu OCR bị mờ hoặc không khớp, vui lòng chụp lại ảnh rõ nét và nộp lại để hệ thống tự duyệt ngay.</p>
+      <p className="mt-2 text-xs text-slate-600">{result.reviewExpiresAt ? `Xác nhận trước ${new Date(result.reviewExpiresAt).toLocaleTimeString("vi-VN")}.` : "Vui lòng phân tích lại để tạo phiên mới."}</p>
     </div>
     <div className="grid gap-5 md:grid-cols-2">
       <div className="space-y-3">{[["Mặt trước căn cước", frontPreview], ["Mặt sau căn cước", backPreview]].map(([label, src]) => src && <figure key={label}><img src={src} alt={label!} className="max-h-72 w-full rounded-lg border border-slate-200 object-contain" /><figcaption className="mt-1 text-xs text-slate-600">{label}</figcaption></figure>)}</div>
@@ -41,6 +41,6 @@ export default function EkycReviewForm({ result, frontPreview, backPreview, busy
     </div>
     <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700"><input type="checkbox" checked={accepted} disabled={busy} required className="mt-0.5 h-5 w-5 shrink-0" onChange={event => setAccepted(event.target.checked)} />Tôi đã đối chiếu và xác nhận thông tin khai báo khớp với giấy tờ của mình.</label>
     {!!error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-    <button type="submit" disabled={busy || !accepted || expired} className="min-h-11 rounded-lg bg-[#001743] px-5 py-3 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Đang gửi hồ sơ…" : "Xác nhận & gửi đối soát"}</button>
+    <button type="submit" disabled={busy || !accepted || expired} className="min-h-11 rounded-lg bg-[#001743] px-5 py-3 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Đang xác nhận…" : "Xác nhận & hoàn tất eKYC"}</button>
   </form>;
 }

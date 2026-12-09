@@ -4,11 +4,21 @@ import type {
   CreateDisputeRequest,
   ResolveDisputeRequest,
   DisputeFilter,
+  DisputeSettlement,
+  DisputeSettlementPreview,
 } from "@/types/dispute";
 import type { PagedResult } from "@/types/common";
 import { withQuery } from "./queryParams";
 import type { DisputeEligibility, DisputeEvent, DisputeHold, DisputeMutation } from "@/types/dispute";
 import type { ApiResponse } from "@/types/auth";
+
+export function createDisputeRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
 
 async function request<T>(path: string, body?: unknown): Promise<T> {
   // Keep the structured 409 response available to the caller (apiFetch strips data on errors).
@@ -19,8 +29,31 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
 
 export const disputeService = {
   eligibility: (tradeId: string) => request<DisputeEligibility>(`/eligibility?tradeId=${encodeURIComponent(tradeId)}`),
-  queue: (view: string, pageIndex = 1, keyword = "") => request<PagedResult<DisputeTicketDto>>(`/admin/reviews?view=${view}&pageIndex=${pageIndex}&pageSize=20&keyword=${encodeURIComponent(keyword)}`),
+  queue: (
+    view: string,
+    pageIndex = 1,
+    keyword = "",
+    sortBy?: string | number,
+    sortOrder?: "Asc" | "Desc"
+  ) =>
+    request<PagedResult<DisputeTicketDto>>(
+      withQuery("/admin/reviews", {
+        view,
+        pageIndex,
+        pageSize: 20,
+        keyword: keyword || undefined,
+        sortBy: sortBy ?? undefined,
+        sortOrder: sortBy !== undefined ? sortOrder : undefined,
+      })
+    ),
   detail: (id: string, staff = false) => request<DisputeTicketDto>(`${staff ? "/admin/reviews" : ""}/${id}`),
+  activeHold: (tradeId: string) => request<{ ticketId: string | null }>(`/admin/trades/${tradeId}/active-hold`),
+  settlementPreview: (id: string) => request<DisputeSettlementPreview>(`/admin/reviews/${id}/settlement`),
+  settle: (id: string, body: {
+    expectedVersion: number; expectedHoldVersion: number; requestId: string;
+    action: DisputeSettlement["action"]; reason: string;
+    transferCompletedConfirmed: boolean; transferNotCompletedConfirmed: boolean;
+  }) => request<DisputeTicketDto>(`/admin/reviews/${id}/settlement`, body),
   events: (id: string, staff = false, pageIndex = 1) => request<PagedResult<DisputeEvent>>(`${staff ? "/admin/reviews" : ""}/${id}/events?pageIndex=${pageIndex}&pageSize=20`),
   mutate: (id: string, action: string, body: DisputeMutation) => request<DisputeTicketDto>(`/admin/reviews/${id}/${action}`, body),
   open: (id: string, openRequestId: string) => request<DisputeTicketDto>(`/admin/reviews/${id}/open`, { openRequestId }),
@@ -57,7 +90,7 @@ export const disputeService = {
 
   /** Tạo yêu cầu khiếu nại / mở tranh chấp giao dịch */
   async createDispute(data: CreateDisputeRequest): Promise<DisputeTicketDto> {
-    return request<DisputeTicketDto>("", { ...data, category: data.category ?? "OTHER", createRequestId: data.createRequestId ?? crypto.randomUUID() });
+    return request<DisputeTicketDto>("", { ...data, category: data.category ?? "OTHER", createRequestId: data.createRequestId ?? createDisputeRequestId() });
   },
 
   /** [Admin] Phán quyết và giải quyết khiếu nại tranh chấp */
