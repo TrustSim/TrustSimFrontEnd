@@ -88,13 +88,128 @@
 
 .toolbar {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) repeat(4, minmax(130px, 165px));
-  gap: 8px;
+  grid-template-columns: minmax(240px, 380px) 220px 1fr;
+  align-items: center;
+  gap: 10px;
 }
 
 .toolbar > * {
   min-width: 0;
   width: 100%;
+}
+
+.toolbarHint {
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kpiCard {
+  text-align: left;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.kpiCard:hover {
+  background: #f8faff;
+  border-color: #c8d3ec;
+}
+
+.kpiCardActive {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+  background: #f9fbff;
+}
+
+.kpiTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.kpiBottom {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kpiValue {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.kpiSub {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.autoBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #eef2ff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
+}
+
+.contextTabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--line);
+  background: #f8faff;
+  flex-shrink: 0;
+}
+
+.contextTabBtn {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 11px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+
+.contextTabBtn:hover {
+  color: var(--ink);
+}
+
+.contextTabActive {
+  color: var(--ink);
+  border-bottom-color: var(--focus);
+  background: var(--paper);
 }
 
 .muted {
@@ -112,11 +227,11 @@
 
 .workbench {
   display: grid;
-  grid-template-columns: 240px minmax(280px, 1fr) 316px;
-  height: clamp(650px, calc(100dvh - 230px), 950px);
+  grid-template-columns: 248px minmax(360px, 1fr) 340px;
+  height: clamp(640px, calc(100dvh - 255px), 940px);
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   overflow: hidden;
   min-width: 0;
 }
@@ -459,14 +574,18 @@
 }
 
 @media (max-width: 1250px) {
-  .toolbar {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .toolbar > :first-child {
+  .toolbar {
+    grid-template-columns: minmax(200px, 1fr) 200px;
+  }
+  .toolbarHint {
     grid-column: 1 / -1;
+    text-align: left;
   }
   .workbench {
-    grid-template-columns: 200px minmax(240px, 1fr) 280px;
+    grid-template-columns: 220px minmax(280px, 1fr) 310px;
   }
   .queueItem {
     padding: 12px;

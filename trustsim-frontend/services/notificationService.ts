@@ -17,6 +17,8 @@ export enum NotificationTypeEnum {
   CONTRACT_SIGNING_REQUIRED = 11,
   CONTRACT_FULLY_SIGNED = 12,
   SELLER_SIGNING_TIMEOUT_AUTO_ENFORCED = 13,
+  DISPUTE_OPENED = 23,
+  DISPUTE_RESOLVED = 24,
   AUCTION_MATCHED = 26,
   SIM_VALUATION_COMPLETED = 27,
   SIM_VALUATION_FAILED = 28,
@@ -137,6 +139,9 @@ export function getNotificationDestination(notification: NotificationItemDto): s
   if (notification.referenceId && (referenceType === "tradetransaction" || referenceType === "trade")) {
     return `/trades/${encodeURIComponent(notification.referenceId)}`;
   }
+  if (notification.referenceId && (referenceType === "dispute" || referenceType === "disputeticket")) {
+    return `/disputes/${encodeURIComponent(notification.referenceId)}`;
+  }
   return notification.actionUrl || null;
 }
 
@@ -229,15 +234,39 @@ export function getNotificationVisualMeta(
   const t =
     upper === "AUCTION_MATCHED"
       ? NotificationTypeEnum.AUCTION_MATCHED
-      : upper === "SIM_VALUATION_COMPLETED"
-        ? NotificationTypeEnum.SIM_VALUATION_COMPLETED
-        : upper === "SIM_VALUATION_FAILED"
-          ? NotificationTypeEnum.SIM_VALUATION_FAILED
-          : typeof type === "string"
-            ? parseInt(type, 10)
-            : type;
+      : upper === "DISPUTE_OPENED"
+        ? NotificationTypeEnum.DISPUTE_OPENED
+        : upper === "DISPUTE_RESOLVED"
+          ? NotificationTypeEnum.DISPUTE_RESOLVED
+          : upper === "SIM_VALUATION_COMPLETED"
+            ? NotificationTypeEnum.SIM_VALUATION_COMPLETED
+            : upper === "SIM_VALUATION_FAILED"
+              ? NotificationTypeEnum.SIM_VALUATION_FAILED
+              : typeof type === "string"
+                ? parseInt(type, 10)
+                : type;
 
   switch (t) {
+    case NotificationTypeEnum.DISPUTE_OPENED:
+      return {
+        label: "Khiếu nại mới",
+        category: "contract",
+        badgeBg: "bg-amber-50",
+        badgeText: "text-amber-800",
+        badgeBorder: "border-amber-200",
+        iconBg: "bg-amber-50 text-amber-600 border-amber-200",
+        iconText: "text-amber-600",
+      };
+    case NotificationTypeEnum.DISPUTE_RESOLVED:
+      return {
+        label: "Kết luận khiếu nại",
+        category: "contract",
+        badgeBg: "bg-emerald-50",
+        badgeText: "text-emerald-700",
+        badgeBorder: "border-emerald-200",
+        iconBg: "bg-emerald-50 text-emerald-600 border-emerald-200",
+        iconText: "text-emerald-600",
+      };
     case NotificationTypeEnum.SIM_VALUATION_COMPLETED:
       return {
         label: "Định giá SIM hoàn tất",

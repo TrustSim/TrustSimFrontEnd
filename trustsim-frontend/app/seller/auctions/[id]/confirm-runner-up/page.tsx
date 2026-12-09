@@ -314,7 +314,7 @@ export default function SellerConfirmRunnerUpPage({
               href="/profile?tab=settlements"
               className="hover:text-[#001743] transition-colors font-medium"
             >
-              Hoàn tất giao dịch
+              Ký quỹ &amp; quyền mua
             </Link>
             <span>/</span>
             <Link

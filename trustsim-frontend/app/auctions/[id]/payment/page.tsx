@@ -161,29 +161,25 @@ export default function AuctionPaymentTerminalPage({
       else setLoading(true);
 
       try {
-        const [auctionData, walletData, settlements, myTrades] = await Promise.all([
+        const [auctionData, walletData, myTrades] = await Promise.all([
           auctionService.getAuctionById(auctionId),
-          walletService.getMyWallet().catch(() => null),
-          auctionService.getPendingSettlements({ keyword: auctionId, pageSize: 20 }).catch(() => null),
+          walletService.getMyWallet({ includeDemoDeposits: false }).catch(() => null),
           tradeService.getMyTrades({ pageSize: 50 }).catch(() => null),
         ]);
 
         setAuction(auctionData);
         setWallet(walletData);
+        setTrade(myTrades?.items?.find((t) => t.auctionId === auctionId) ?? null);
 
-        const matched = settlements?.items.find(
+        const settlements = await auctionService.getPendingSettlements({ keyword: auctionData.auctionCode, pageSize: 20 });
+        const matched = settlements.items.find(
           (s: PendingSettlementDto) => s.auctionId === auctionId
         );
         // Luôn cập nhật settlement thành matched hoặc null để xóa state cũ khi đã quyết toán
         setSettlement(matched ?? null);
 
-        const matchedTrade = myTrades?.items?.find(
-          (t: TradeTransactionDto) => t.auctionId === auctionId
-        );
-        if (matchedTrade) {
-          setTrade(matchedTrade);
-        }
       } catch (err: any) {
+        setSettlement(null);
         addToast({
           type: "error",
           title: "Tải dữ liệu thất bại",
@@ -220,11 +216,9 @@ export default function AuctionPaymentTerminalPage({
   );
 
   // Quyết định vai trò: Winner vs Runner-up
-  const isRunnerUp =
-    settlement?.role === "RUNNER_UP" ||
-    (result && currentUserId && result.runnerUpParticipantId === currentUserId) ||
-    result?.winType === "RUNNER_UP_TAKEOVER" ||
-    result?.winType === 1;
+  const isRunnerUp = settlement
+    ? settlement.role === "RUNNER_UP"
+    : result?.winType === "RUNNER_UP_TAKEOVER" || result?.winType === 1;
 
   // Giá mua áp dụng
   const purchasePrice = useMemo(() => {
@@ -239,36 +233,26 @@ export default function AuctionPaymentTerminalPage({
     if (isAlreadyPaid) {
       return 0;
     }
-    if (isRunnerUp) {
-      // Á quân đã được hoàn cọc 100% khi phiên kết thúc ban đầu,
-      // nên không còn khoản cọc nào bị phong toả để cấn trừ
-      return settlement?.depositLocked ?? 0;
-    }
-    if (settlement?.depositLocked !== undefined) return settlement.depositLocked;
-    return auction?.depositAmount || 0;
-  }, [settlement, auction, isRunnerUp, isAlreadyPaid]);
+    return settlement?.depositLocked ?? 0;
+  }, [settlement, isAlreadyPaid]);
 
   // Số tiền còn lại phải thanh toán
   const remainingPaymentRequired = useMemo(() => {
     if (isAlreadyPaid) return 0;
-    if (settlement?.remainingPaymentRequired !== undefined) {
-      return settlement.remainingPaymentRequired;
-    }
-    const val = purchasePrice - depositLocked;
-    return val > 0 ? val : 0;
-  }, [settlement, purchasePrice, depositLocked, isAlreadyPaid]);
+    return settlement?.remainingPaymentRequired ?? 0;
+  }, [settlement, isAlreadyPaid]);
 
   // Số dư ví khả dụng
-  const availableBalance = wallet?.availableBalance ?? 0;
+  const availableBalance = settlement?.availableBalance ?? wallet?.availableBalance ?? 0;
 
   // Số tiền còn thiếu trong ví
   const deficitAmount = useMemo(() => {
     if (isAlreadyPaid) return 0;
-    if (availableBalance >= remainingPaymentRequired) return 0;
-    return remainingPaymentRequired - availableBalance;
-  }, [availableBalance, remainingPaymentRequired, isAlreadyPaid]);
+    return settlement?.deficitAmount ?? 0;
+  }, [settlement, isAlreadyPaid]);
 
-  const canPay = deficitAmount === 0;
+  const hasPaymentAction = settlement?.role === "WINNER" || settlement?.role === "RUNNER_UP";
+  const canPay = hasPaymentAction && deficitAmount === 0;
 
   // ─── Deadline Countdown ────────────────────────────────────────────────────
   const deadlineDateStr =
@@ -435,7 +419,7 @@ export default function AuctionPaymentTerminalPage({
               href="/profile?tab=settlements"
               className="hover:text-[#001743] transition-colors font-medium"
             >
-              Hoàn tất giao dịch
+              Ký quỹ &amp; quyền mua
             </Link>
             <span>/</span>
             <Link
@@ -490,6 +474,13 @@ export default function AuctionPaymentTerminalPage({
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[6px] bg-[#001743] text-white text-xs font-bold hover:bg-[#00266B] transition-colors"
             >
               Về giao dịch cần hoàn tất
+            </Link>
+          </div>
+        ) : !isAlreadyPaid && !hasPaymentAction ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
+            <p className="text-sm font-semibold text-slate-700">Không có yêu cầu ký quỹ đang chờ bạn ở phiên này.</p>
+            <Link href="/profile?tab=settlements" className="mt-3 inline-flex text-sm font-bold text-[#001743] underline">
+              Về Ký quỹ &amp; quyền mua
             </Link>
           </div>
         ) : (

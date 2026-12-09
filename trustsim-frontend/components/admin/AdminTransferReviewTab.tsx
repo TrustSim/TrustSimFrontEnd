@@ -116,12 +116,19 @@ const statusLabels: Record<ReviewStatus, string> = {
   withdrawn: "Đã rút",
 };
 
-const QUEUE_TAB_OPTIONS: { value: TransferProofQueueView; label: string }[] = [
-  { value: "UNASSIGNED", label: "Chờ nhận xử lý" },
-  { value: "MINE", label: "Hồ sơ của tôi" },
-  { value: "OVERDUE", label: "Quá hạn SLA" },
-  { value: "PRIORITY", label: "Ưu tiên" },
+const QUEUE_TAB_OPTIONS: { value: TransferProofQueueView; label: string; sub: string }[] = [
+  { value: "UNASSIGNED", label: "Chờ nhận xử lý", sub: "Cần bấm Claim để mở khóa" },
+  { value: "MINE", label: "Hồ sơ của tôi", sub: "Gồm hồ sơ tự gán nộp lại & Buyer" },
+  { value: "OVERDUE", label: "Quá hạn SLA", sub: "Vượt hạn xử lý 24 giờ" },
+  { value: "PRIORITY", label: "Ưu tiên", sub: "Gắn cờ xử lý gấp" },
 ];
+
+function getAutoAssignedBadge(row: ReviewRow): string | null {
+  if (!row.assignedToUserId || row.status !== "pending") return null;
+  if (row.party === "buyer" && row.version === 1) return "Tự gán · Bên mua nghiệm thu";
+  if (row.party === "seller" && row.version === 1) return "Tự gán theo phiên";
+  return null;
+}
 
 const CLAIM_REQUIRED_BANNER =
   "Phiên này chưa được bạn nhận duyệt (hoặc đã được chuyển cho người khác). Vui lòng bấm Nhận duyệt (Claim) ở tab Chờ nhận xử lý (UNASSIGNED) để mở khóa.";
@@ -392,6 +399,7 @@ export default function AdminTransferReviewTab() {
   const [rejectError, setRejectError] = useState("");
 
   const [view, setView] = useState<"table" | "inbox">("table");
+  const [contextTab, setContextTab] = useState<"info" | "history">("info");
   const [party, setParty] = useState<"all" | ReviewParty>("all");
   const [keyword, setKeyword] = useState("");
   const [debouncedKeyword, setDebouncedKeyword] = useState("");
@@ -401,6 +409,8 @@ export default function AdminTransferReviewTab() {
   const [rotation, setRotation] = useState(0);
   const [scale, setScale] = useState(1);
   const [imageError, setImageError] = useState(false);
+  const [blobImageUrl, setBlobImageUrl] = useState<string | null>(null);
+  const [blobLoading, setBlobLoading] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
@@ -601,18 +611,99 @@ export default function AdminTransferReviewTab() {
 
   const images = selected?.images ?? [];
   const currentImage = images[imageIndex] ?? null;
-  const currentImageUrl = resolveImageUrl(currentImage?.imageUrl);
+  const currentImageUrl = blobImageUrl || resolveImageUrl(currentImage?.imageUrl);
+
+  // Tự động thu gọn Admin Sidebar khi vào chế độ Duyệt liên tục (Workbench) để mở rộng vùng xem ảnh
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(
+      new CustomEvent("trustsim_admin_sidebar_collapse", {
+        detail: { collapsed: view === "inbox" },
+      })
+    );
+    return () => {
+      if (view === "inbox") {
+        window.dispatchEvent(
+          new CustomEvent("trustsim_admin_sidebar_collapse", {
+            detail: { collapsed: false },
+          })
+        );
+      }
+    };
+  }, [view]);
+
+  // Nạp ảnh bằng chứng qua Blob bảo mật (gửi kèm Bearer token) để tránh 403/CORS trên đường dẫn API nội bộ
+  const selectedProofId = selected?.id ?? null;
+  const currentImageId = currentImage?.id ?? null;
+  const currentImageRawUrl = currentImage?.imageUrl ?? "";
+
+  useEffect(() => {
+    if (!selectedProofId || !currentImageId || claimLockedMessage) {
+      setBlobImageUrl(null);
+      setBlobLoading(false);
+      return;
+    }
+
+    const isProtectedApiImage =
+      currentImageRawUrl.includes("/api/SimTransfers/proofs/") ||
+      currentImageRawUrl.includes("/SimTransfers/proofs/");
+    const hasImageGuid = Boolean(
+      currentImageId !== selectedProofId &&
+        /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
+          currentImageId
+        )
+    );
+
+    if (!isProtectedApiImage && !imageError) {
+      setBlobImageUrl(null);
+      setBlobLoading(false);
+      return;
+    }
+    if (!hasImageGuid) return;
+
+    let active = true;
+    let createdUrl: string | null = null;
+    setBlobLoading(true);
+
+    tradeService
+      .getProofImageBlob(selectedProofId, currentImageId)
+      .then((blob) => {
+        if (!active) return;
+        createdUrl = URL.createObjectURL(blob);
+        setBlobImageUrl(createdUrl);
+        setImageError(false);
+      })
+      .catch((err) => {
+        if (!active) return;
+        const status = err?.response?.status ?? (err instanceof ApiError ? err.status : 0);
+        if (status === 403) {
+          setClaimLockedMessage(CLAIM_REQUIRED_BANNER);
+        } else {
+          setImageError(true);
+        }
+      })
+      .finally(() => {
+        if (active) setBlobLoading(false);
+      });
+
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [selectedProofId, currentImageId, currentImageRawUrl, claimLockedMessage, imageError]);
 
   function open(row: ReviewRow) {
     if (view === "table") tableScroll.current = window.scrollY;
     setSelectedId(row.id);
     setSelectedSnapshot(row);
     setSelectedEvents([]);
+    setContextTab("info");
     setView("inbox");
     setImageIndex(0);
     setRotation(0);
     setScale(1);
     setImageError(false);
+    setBlobImageUrl(null);
     setResult("");
     setActionError("");
     setRejecting(false);
@@ -620,6 +711,29 @@ export default function AdminTransferReviewTab() {
     setReason("");
     void hydrateProofDetail(row);
   }
+
+  // Hỗ trợ phím mũi tên ↑ / ↓ chuyển nhanh giữa các hồ sơ khi đang ở Workbench
+  useEffect(() => {
+    if (view !== "inbox") return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const tag = (document.activeElement?.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (!queueRows.length) return;
+      const idx = queueRows.findIndex((r) => r.id === selectedId);
+      const nextIdx =
+        e.key === "ArrowDown"
+          ? Math.min(queueRows.length - 1, idx + 1)
+          : Math.max(0, idx - 1);
+      if (nextIdx !== idx && queueRows[nextIdx]) {
+        e.preventDefault();
+        open(queueRows[nextIdx]);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, queueRows, selectedId]);
 
   function back() {
     setView("table");
@@ -849,7 +963,7 @@ export default function AdminTransferReviewTab() {
 
   function renderViewerCanvas() {
     if (!selected) return null;
-    if (detailLoading && !images.length) {
+    if ((detailLoading && !images.length) || blobLoading) {
       return <Spin tip="Đang tải bộ bằng chứng..." />;
     }
     if (claimLockedMessage) {
@@ -950,33 +1064,15 @@ export default function AdminTransferReviewTab() {
 
       <div className={styles.viewbar}>
         <div className={styles.viewbarLeft}>
-          {view === "inbox" && (
+          {view === "inbox" ? (
             <Button type="text" icon={<ArrowLeft size={16} />} onClick={back}>
               Về danh sách
             </Button>
+          ) : (
+            <span className={styles.muted}>
+              Claim 1 lần theo phiên đấu giá · Hồ sơ nộp lại &amp; bên mua nghiệm thu tự động vào tab Hồ sơ của tôi
+            </span>
           )}
-          <Segmented<TransferProofQueueView>
-            aria-label="Hàng đợi kiểm duyệt"
-            value={queueTab}
-            options={QUEUE_TAB_OPTIONS.map((opt) => ({
-              value: opt.value,
-              label: (
-                <span>
-                  {opt.label}{" "}
-                  <Badge
-                    count={tabCounts[opt.value]}
-                    showZero
-                    size="small"
-                    color={opt.value === "OVERDUE" ? "#a91838" : opt.value === "MINE" ? "#001743" : "#4c5fd5"}
-                  />
-                </span>
-              ),
-            }))}
-            onChange={(nextTab) => {
-              setQueueTab(nextTab);
-              setPageIndex(1);
-            }}
-          />
         </div>
 
         <div className={styles.viewbarRight}>
@@ -1004,6 +1100,46 @@ export default function AdminTransferReviewTab() {
         </div>
       </div>
 
+      {/* 4 thẻ KPI hàng đợi bấm lọc trực tiếp (đồng nhất ngôn ngữ .admin-kpi) */}
+      <div className={styles.kpiGrid} role="tablist" aria-label="Hàng đợi kiểm duyệt">
+        {QUEUE_TAB_OPTIONS.map((opt) => {
+          const isActive = queueTab === opt.value;
+          const count = tabCounts[opt.value];
+          const valueColor =
+            opt.value === "OVERDUE" && count > 0
+              ? "#a91838"
+              : opt.value === "MINE"
+                ? "#118a4a"
+                : opt.value === "PRIORITY" && count > 0
+                  ? "#865b05"
+                  : "#001743";
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`${styles.kpiCard} ${isActive ? styles.kpiCardActive : ""}`}
+              onClick={() => {
+                setQueueTab(opt.value);
+                setPageIndex(1);
+              }}
+            >
+              <div className={styles.kpiTop}>
+                <span>{opt.label}</span>
+                {isActive && <Badge status="processing" />}
+              </div>
+              <div className={styles.kpiBottom}>
+                <span className={styles.kpiValue} style={{ color: valueColor }}>
+                  {count}
+                </span>
+                <span className={styles.kpiSub}>{opt.sub}</span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
       <div className={styles.toolbar}>
         <Input.Search
           aria-label="Tìm hồ sơ"
@@ -1022,6 +1158,11 @@ export default function AdminTransferReviewTab() {
             { value: "buyer", label: "Bên mua" },
           ]}
         />
+        <div className={styles.toolbarHint}>
+          {view === "inbox"
+            ? "Phím ↑ / ↓ chuyển nhanh hồ sơ · Sidebar đã tự thu gọn cho vùng xem ảnh"
+            : "Chọn \"Mở hồ sơ\" để vào không gian duyệt ảnh toàn chiều rộng"}
+        </div>
       </div>
 
       {view === "table" ? (
@@ -1061,14 +1202,18 @@ export default function AdminTransferReviewTab() {
             },
             {
               title: "Người nộp",
-              render: (_, row) => (
-                <>
-                  {row.name}
-                  <div className={styles.muted}>
-                    {partyLabel(row)} · {row.party === "seller" ? "Chuyển nhượng" : "Nhận SIM"}
-                  </div>
-                </>
-              ),
+              render: (_, row) => {
+                const autoBadge = getAutoAssignedBadge(row);
+                return (
+                  <>
+                    {row.name}
+                    <div className={styles.muted}>
+                      {partyLabel(row)} · {row.party === "seller" ? "Chuyển nhượng" : "Nhận SIM"}
+                    </div>
+                    {autoBadge && <span className={styles.autoBadge}>{autoBadge}</span>}
+                  </>
+                );
+              },
             },
             {
               title: "Phụ trách phiên",
@@ -1269,199 +1414,235 @@ export default function AdminTransferReviewTab() {
               </section>
 
               <aside className={styles.context}>
+                <div className={styles.contextTabs} role="tablist" aria-label="Chi tiết hồ sơ">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={contextTab === "info"}
+                    className={`${styles.contextTabBtn} ${contextTab === "info" ? styles.contextTabActive : ""}`}
+                    onClick={() => setContextTab("info")}
+                  >
+                    Đối chiếu hồ sơ
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={contextTab === "history"}
+                    className={`${styles.contextTabBtn} ${contextTab === "history" ? styles.contextTabActive : ""}`}
+                    onClick={() => setContextTab("history")}
+                  >
+                    Lịch sử phiên ({selected.partyHistory.length + selectedEvents.length})
+                  </button>
+                </div>
+
                 <div className={styles.contextBody}>
-                  <div className={styles.contextHeading}>
-                    <h3>Thông tin đối chiếu</h3>
-                    <Space size={4}>
-                      {selected.isPriority && <Tag color="red">Ưu tiên</Tag>}
-                      {selected.isOverdue && <Tag color="volcano">Quá hạn</Tag>}
-                      <StatusTag status={selected.status} />
-                    </Space>
-                  </div>
-                  <dl>
-                    <dt>Số SIM</dt>
-                    <dd>
-                      <strong>{formatPhone(selected.sim)}</strong>
-                    </dd>
-                    <dt>Giao dịch</dt>
-                    <dd>
-                      <Link
-                        href={`/trades/${encodeURIComponent(selected.tradeCode || selected.tradeId)}`}
-                        target="_blank"
-                        className={styles.tradeLink}
-                      >
-                        {selected.tradeCode} <ExternalLink size={12} />
-                      </Link>
-                      {selected.escrowAmount > 0 && (
-                        <div className={styles.muted}>Ký quỹ: {formatVND(selected.escrowAmount)}</div>
-                      )}
-                    </dd>
-                    <dt>Người phụ trách</dt>
-                    <dd>
-                      {selected.assignedToDisplayName || "Chưa nhận xử lý"}
-                      {selected.reviewDueAt && (
-                        <div className={styles.muted}>Hạn SLA: {dateLabel(selected.reviewDueAt)}</div>
-                      )}
-                    </dd>
-                    <dt>Người nộp</dt>
-                    <dd>
-                      {selected.name} · {partyLabel(selected)}
-                    </dd>
-                    <dt>Thời điểm nộp</dt>
-                    <dd>{dateLabel(selected.submitted)}</dd>
-                    <dt>Ghi chú người nộp</dt>
-                    <dd>{selected.note || "Không có ghi chú"}</dd>
-                    {selected.reason && (
-                      <>
-                        <dt>Lý do từ chối</dt>
-                        <dd>{selected.reason}</dd>
-                      </>
-                    )}
-                  </dl>
-
-                  {(selected.capabilities.canReassign ||
-                    selected.capabilities.canUnassign ||
-                    selected.capabilities.canSetPriority) && (
-                    <Space wrap size={6} style={{ marginBottom: 14 }}>
-                      {selected.capabilities.canReassign && (
-                        <Button
-                          size="small"
-                          icon={<UserCog size={13} />}
-                          disabled={submitting}
-                          onClick={() => void openReassignModal()}
-                        >
-                          Chuyển người xử lý
-                        </Button>
-                      )}
-                      {selected.capabilities.canUnassign && (
-                        <Button
-                          size="small"
-                          icon={<Unlock size={13} />}
-                          disabled={submitting}
-                          onClick={() => {
-                            setUnassignReason("");
-                            setUnassignOpen(true);
-                          }}
-                        >
-                          Mở khóa
-                        </Button>
-                      )}
-                      {selected.capabilities.canSetPriority && (
-                        <Button
-                          size="small"
-                          icon={<Flag size={13} />}
-                          disabled={submitting}
-                          onClick={() => {
-                            setPriorityReason("");
-                            setPriorityOpen(true);
-                          }}
-                        >
-                          {selected.isPriority ? "Bỏ ưu tiên" : "Đánh dấu ưu tiên"}
-                        </Button>
-                      )}
-                    </Space>
-                  )}
-
-                  <h3>Tiến trình chuyển nhượng</h3>
-                  <ol className={styles.stages}>
-                    <li className={selected.hasApprovedSeller ? styles.done : styles.current}>
-                      <strong>Hồ sơ bên bán</strong>
-                      <span>
-                        {selected.hasApprovedSeller
-                          ? "Đã duyệt"
-                          : selected.party === "seller"
-                            ? statusLabels[selected.status]
-                            : "Chờ hồ sơ bên bán"}
-                      </span>
-                    </li>
-                    <li className={stage2Class}>
-                      <strong>Hồ sơ bên mua</strong>
-                      <span>
-                        {selected.hasApprovedBuyer
-                          ? "Đã duyệt"
-                          : !selected.hasApprovedSeller
-                            ? "Chờ bên bán được duyệt"
-                            : selected.party === "buyer"
-                              ? statusLabels[selected.status]
-                              : "Chờ bên mua nộp"}
-                      </span>
-                    </li>
-                    <li className={stage3Done ? styles.done : ""}>
-                      <strong>Hoàn tất &amp; giải ngân</strong>
-                      <span>
-                        {stage3Done ? "Đã hoàn tất & giải ngân" : "Sau khi duyệt hồ sơ bên mua"}
-                      </span>
-                    </li>
-                  </ol>
-
-                  {selected.partyHistory.length > 0 && (
+                  {contextTab === "info" ? (
                     <>
-                      <h3>Lịch sử lượt nộp</h3>
-                      <Timeline
-                        items={selected.partyHistory.flatMap((entry) => {
-                          const items = [
-                            {
-                              key: `${entry.id}-submit`,
-                              content: (
-                                <>
-                                  <strong>Đã nộp bộ hồ sơ · Lần {entry.attempt}</strong>
-                                  <p>
-                                    {dateLabel(entry.createdDate)} · {entry.imageCount} ảnh
-                                  </p>
-                                </>
-                              ),
-                            },
-                          ];
+                      <div className={styles.contextHeading}>
+                        <h3>Thông tin đối chiếu</h3>
+                        <Space size={4}>
+                          {selected.isPriority && <Tag color="red">Ưu tiên</Tag>}
+                          {selected.isOverdue && <Tag color="volcano">Quá hạn</Tag>}
+                          <StatusTag status={selected.status} />
+                        </Space>
+                      </div>
+                      {getAutoAssignedBadge(selected) && (
+                        <div style={{ marginBottom: 10 }}>
+                          <span className={styles.autoBadge}>{getAutoAssignedBadge(selected)}</span>
+                        </div>
+                      )}
+                      <dl>
+                        <dt>Số SIM</dt>
+                        <dd>
+                          <strong>{formatPhone(selected.sim)}</strong>
+                        </dd>
+                        <dt>Giao dịch</dt>
+                        <dd>
+                          <Link
+                            href={`/trades/${encodeURIComponent(selected.tradeCode || selected.tradeId)}`}
+                            target="_blank"
+                            className={styles.tradeLink}
+                          >
+                            {selected.tradeCode} <ExternalLink size={12} />
+                          </Link>
+                          {selected.escrowAmount > 0 && (
+                            <div className={styles.muted}>Ký quỹ: {formatVND(selected.escrowAmount)}</div>
+                          )}
+                        </dd>
+                        <dt>Người phụ trách</dt>
+                        <dd>
+                          {selected.assignedToDisplayName || "Chưa nhận xử lý"}
+                          {selected.reviewDueAt && (
+                            <div className={styles.muted}>Hạn SLA: {dateLabel(selected.reviewDueAt)}</div>
+                          )}
+                        </dd>
+                        <dt>Người nộp</dt>
+                        <dd>
+                          {selected.name} · {partyLabel(selected)}
+                        </dd>
+                        <dt>Thời điểm nộp</dt>
+                        <dd>{dateLabel(selected.submitted)}</dd>
+                        <dt>Ghi chú người nộp</dt>
+                        <dd>{selected.note || "Không có ghi chú"}</dd>
+                        {selected.reason && (
+                          <>
+                            <dt>Lý do từ chối</dt>
+                            <dd>{selected.reason}</dd>
+                          </>
+                        )}
+                      </dl>
 
-                          if (entry.status === "rejected") {
-                            items.push({
-                              key: `${entry.id}-rejected`,
-                              content: (
-                                <>
-                                  <strong>Đã từ chối</strong>
-                                  <p>
-                                    {entry.verifiedAt ? `${dateLabel(entry.verifiedAt)} · ` : ""}
-                                    {entry.rejectionReason || "Không đạt yêu cầu"}
-                                  </p>
-                                </>
-                              ),
-                            });
-                          } else if (entry.status === "approved") {
-                            items.push({
-                              key: `${entry.id}-approved`,
-                              content: (
-                                <>
-                                  <strong>Đã duyệt</strong>
-                                  {entry.verifiedAt && <p>{dateLabel(entry.verifiedAt)}</p>}
-                                </>
-                              ),
-                            });
-                          }
+                      {(selected.capabilities.canReassign ||
+                        selected.capabilities.canUnassign ||
+                        selected.capabilities.canSetPriority) && (
+                        <Space wrap size={6} style={{ marginBottom: 14 }}>
+                          {selected.capabilities.canReassign && (
+                            <Button
+                              size="small"
+                              icon={<UserCog size={13} />}
+                              disabled={submitting}
+                              onClick={() => void openReassignModal()}
+                            >
+                              Chuyển người xử lý
+                            </Button>
+                          )}
+                          {selected.capabilities.canUnassign && (
+                            <Button
+                              size="small"
+                              icon={<Unlock size={13} />}
+                              disabled={submitting}
+                              onClick={() => {
+                                setUnassignReason("");
+                                setUnassignOpen(true);
+                              }}
+                            >
+                              Mở khóa
+                            </Button>
+                          )}
+                          {selected.capabilities.canSetPriority && (
+                            <Button
+                              size="small"
+                              icon={<Flag size={13} />}
+                              disabled={submitting}
+                              onClick={() => {
+                                setPriorityReason("");
+                                setPriorityOpen(true);
+                              }}
+                            >
+                              {selected.isPriority ? "Bỏ ưu tiên" : "Đánh dấu ưu tiên"}
+                            </Button>
+                          )}
+                        </Space>
+                      )}
 
-                          return items;
-                        })}
-                      />
+                      <h3>Tiến trình chuyển nhượng</h3>
+                      <ol className={styles.stages}>
+                        <li className={selected.hasApprovedSeller ? styles.done : styles.current}>
+                          <strong>Hồ sơ bên bán</strong>
+                          <span>
+                            {selected.hasApprovedSeller
+                              ? "Đã duyệt"
+                              : selected.party === "seller"
+                                ? statusLabels[selected.status]
+                                : "Chờ hồ sơ bên bán"}
+                          </span>
+                        </li>
+                        <li className={stage2Class}>
+                          <strong>Hồ sơ bên mua</strong>
+                          <span>
+                            {selected.hasApprovedBuyer
+                              ? "Đã duyệt"
+                              : !selected.hasApprovedSeller
+                                ? "Chờ bên bán được duyệt"
+                                : selected.party === "buyer"
+                                  ? statusLabels[selected.status]
+                                  : "Chờ bên mua nộp"}
+                          </span>
+                        </li>
+                        <li className={stage3Done ? styles.done : ""}>
+                          <strong>Hoàn tất &amp; giải ngân</strong>
+                          <span>
+                            {stage3Done ? "Đã hoàn tất & giải ngân" : "Sau khi duyệt hồ sơ bên mua"}
+                          </span>
+                        </li>
+                      </ol>
                     </>
-                  )}
-
-                  {selectedEvents.length > 0 && (
+                  ) : (
                     <>
-                      <h3>Nhật ký kiểm toán</h3>
-                      <Timeline
-                        items={selectedEvents.slice(0, 8).map((ev) => ({
-                          key: ev.id,
-                          content: (
-                            <>
-                              <strong>{ev.action}</strong>{" "}
-                              <span className={styles.muted}>· {ev.actorDisplayName}</span>
-                              <p>
-                                {dateLabel(ev.occurredAtUtc)}
-                                {ev.reason ? ` — ${ev.reason}` : ""}
-                              </p>
-                            </>
-                          ),
-                        }))}
-                      />
+                      {selected.partyHistory.length > 0 && (
+                        <>
+                          <h3>Lịch sử lượt nộp</h3>
+                          <Timeline
+                            items={selected.partyHistory.flatMap((entry) => {
+                              const items = [
+                                {
+                                  key: `${entry.id}-submit`,
+                                  content: (
+                                    <>
+                                      <strong>Đã nộp bộ hồ sơ · Lần {entry.attempt}</strong>
+                                      <p>
+                                        {dateLabel(entry.createdDate)} · {entry.imageCount} ảnh
+                                      </p>
+                                    </>
+                                  ),
+                                },
+                              ];
+
+                              if (entry.status === "rejected") {
+                                items.push({
+                                  key: `${entry.id}-rejected`,
+                                  content: (
+                                    <>
+                                      <strong>Đã từ chối</strong>
+                                      <p>
+                                        {entry.verifiedAt ? `${dateLabel(entry.verifiedAt)} · ` : ""}
+                                        {entry.rejectionReason || "Không đạt yêu cầu"}
+                                      </p>
+                                    </>
+                                  ),
+                                });
+                              } else if (entry.status === "approved") {
+                                items.push({
+                                  key: `${entry.id}-approved`,
+                                  content: (
+                                    <>
+                                      <strong>Đã duyệt</strong>
+                                      {entry.verifiedAt && <p>{dateLabel(entry.verifiedAt)}</p>}
+                                    </>
+                                  ),
+                                });
+                              }
+
+                              return items;
+                            })}
+                          />
+                        </>
+                      )}
+
+                      {selectedEvents.length > 0 ? (
+                        <>
+                          <h3>Nhật ký kiểm toán</h3>
+                          <Timeline
+                            items={selectedEvents.slice(0, 12).map((ev) => ({
+                              key: ev.id,
+                              content: (
+                                <>
+                                  <strong>{ev.action}</strong>{" "}
+                                  <span className={styles.muted}>· {ev.actorDisplayName}</span>
+                                  <p>
+                                    {dateLabel(ev.occurredAtUtc)}
+                                    {ev.reason ? ` — ${ev.reason}` : ""}
+                                  </p>
+                                </>
+                              ),
+                            }))}
+                          />
+                        </>
+                      ) : (
+                        selected.partyHistory.length === 0 && (
+                          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có lịch sử kiểm toán" />
+                        )
+                      )}
                     </>
                   )}
                 </div>

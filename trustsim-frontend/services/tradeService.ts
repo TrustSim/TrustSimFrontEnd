@@ -381,6 +381,15 @@ export const tradeService = {
     throw new Error(res.message || "Không thể cập nhật trạng thái ưu tiên");
   },
 
+  /** [Bên Bán / Bên Mua / Admin / Consultant đã Claim] Tải nội dung ảnh bằng chứng qua API bảo mật (Bearer + Cookie) */
+  async getProofImageBlob(transferProofId: string, imageId: string): Promise<Blob> {
+    const response = await apiClient.get<Blob>(
+      `/api/SimTransfers/proofs/${encodeURIComponent(transferProofId)}/images/${encodeURIComponent(imageId)}/content`,
+      { responseType: "blob" }
+    );
+    return response.data;
+  },
+
   /** Người mua xác nhận đã nhận SIM chính chủ, hoàn tất giải ngân tiền ký quỹ */
   async confirmTransfer(tradeId: string): Promise<SimTransferDetailsDto> {
     const res = await apiFetch<SimTransferDetailsDto>(`/SimTransfers/${tradeId}/confirm`, {

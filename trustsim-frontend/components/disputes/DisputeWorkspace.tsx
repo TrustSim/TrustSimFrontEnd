@@ -7,7 +7,10 @@ import { Alert, Button, Empty, Form, Input, Modal, Pagination, Select, Space, Sp
 import { disputeService } from "@/services/disputeService";
 import { userService } from "@/services/userService";
 import { authService } from "@/services/authService";
+import { notificationHubService } from "@/services/notificationHubService";
+import { NotificationTypeEnum } from "@/services/notificationService";
 import { AdminDataTable } from "@/components/admin/AdminDataPrimitives";
+import { RightDrawer, DrawerBody } from "@/components/ui/RightDrawer";
 import type { DisputeEligibility, DisputeEvent, DisputeHold, DisputeMutation, DisputeTicketDto, ResolveDisputeRequest } from "@/types/dispute";
 import type { PagedResult } from "@/types/common";
 
@@ -102,6 +105,24 @@ export function DisputeDetails({ id, staff = false }: { id: string; staff?: bool
   const openId = useRef<string | null>(null);
   const attachment = useRef<{ assets: string; key: string } | null>(null);
   useEffect(() => { if (!staff) return; openId.current ??= crypto.randomUUID(); void disputeService.open(id, openId.current).catch(() => {}); }, [id, staff]);
+  useEffect(() => {
+    const unsubscribe = notificationHubService.subscribeNotification((notif) => {
+      const t = notif.notificationType;
+      const upper = typeof t === "string" ? t.trim().toUpperCase() : "";
+      const isDisputeEvent =
+        t === NotificationTypeEnum.DISPUTE_OPENED ||
+        t === NotificationTypeEnum.DISPUTE_RESOLVED ||
+        upper === "DISPUTE_OPENED" ||
+        upper === "DISPUTE_RESOLVED" ||
+        upper === "23" ||
+        upper === "24";
+      if (!isDisputeEvent) return;
+      if (!notif.referenceId || notif.referenceId.toLowerCase() === id.toLowerCase()) {
+        void refresh();
+      }
+    });
+    return () => { unsubscribe(); };
+  }, [id, refresh]);
   const searchStaff = async (keyword = "") => {
     try { const users = await userService.getAdminUsers({ pageSize: 100, keyword }); setCandidates(users.items.filter(u => u.isActive && [1, 2, "ADMIN", "CONSULTANT"].includes(u.role)).map(u => ({ label: u.fullName || u.userName, value: u.id }))); }
     catch (e) { setMessage(errorMessage(e)); }
@@ -164,6 +185,23 @@ export function DisputeQueue() {
   const { data, error, refresh } = useLiveQuery<PagedResult<DisputeTicketDto> | PagedResult<DisputeHold>>(load, 10000);
   const [selected, setSelected] = useState<string>();
   const [exportError, setExportError] = useState(""); const [exporting, setExporting] = useState(false);
+  useEffect(() => {
+    const unsubscribe = notificationHubService.subscribeNotification((notif) => {
+      const t = notif.notificationType;
+      const upper = typeof t === "string" ? t.trim().toUpperCase() : "";
+      const isDisputeEvent =
+        t === NotificationTypeEnum.DISPUTE_OPENED ||
+        t === NotificationTypeEnum.DISPUTE_RESOLVED ||
+        upper === "DISPUTE_OPENED" ||
+        upper === "DISPUTE_RESOLVED" ||
+        upper === "23" ||
+        upper === "24";
+      if (isDisputeEvent) {
+        void refresh();
+      }
+    });
+    return () => { unsubscribe(); };
+  }, [refresh]);
   return <div className="dispute-workspace space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">Khiếu nại và phản ánh</h1><p className="text-sm text-slate-500">Nhận xử lý, xác minh và theo dõi kết quả theo giao dịch.</p></div><Button onClick={() => void refresh()}>Làm mới</Button></div>
     <Space wrap><label className="text-sm">Hàng đợi <Select value={view} style={{ minWidth: 190 }} onChange={v => { setView(v); setPage(1); }} options={[
       ["UNASSIGNED", "Chưa phân công"], ["MINE", "Của tôi"], ["OVERDUE", "Quá hạn"], ["PRIORITY", "Cần ưu tiên"], ["HISTORY", "Tất cả hồ sơ"],
@@ -188,8 +226,10 @@ export function DisputeQueue() {
         { title: "Hạn xử lý", render: (_, d) => <span>{time(d.reviewDueAt)}{d.isOverdue && <Tag color="orange">Quá hạn</Tag>}{d.isPriority && <Tag color="red">Ưu tiên</Tag>}</span> },
         { title: "Thao tác", render: (_, d) => <Button onClick={() => setSelected(d.id)}>Mở hồ sơ</Button> }
       ]} locale={{ emptyText: <Empty description="Không có hồ sơ trong hàng đợi này" /> }} pagination={{ current: page, pageSize: 20, total: data?.totalCount, onChange: setPage, showSizeChanger: false }} />}
-    <Modal open={!!selected} width={920} footer={null} onCancel={() => { setSelected(undefined); void refresh(); }} destroyOnHidden title="Xử lý phản ánh">
-      {selected && <DisputeDetails key={selected} id={selected} staff />}
-    </Modal>
+    <RightDrawer open={!!selected} size="xl" onClose={() => { setSelected(undefined); void refresh(); }} title="Xử lý phản ánh & khiếu nại">
+      <DrawerBody>
+        {selected && <DisputeDetails key={selected} id={selected} staff />}
+      </DrawerBody>
+    </RightDrawer>
   </div>;
 }

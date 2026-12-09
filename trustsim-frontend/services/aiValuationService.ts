@@ -2,6 +2,7 @@ import { ApiError, apiFetch } from "./apiClient";
 import { getApiBaseUrl } from "./apiConfig";
 import { ensureFreshAccessToken } from "./authSession";
 import { withQuery } from "./queryParams";
+import { updateSimPrice } from "./simService";
 import type { PagedResult } from "@/types/common";
 import type { SimValuationQueryFilter } from "@/types/api-filters";
 
@@ -9,6 +10,32 @@ export const ACTIVE_VALUATION_JOB_STORAGE_KEY = "trustsim_active_valuation_job";
 export const VALUATION_BACKGROUND_START_EVENT = "trustsim_valuation_background_start";
 export const VALUATION_OPEN_RESULT_EVENT = "trustsim_valuation_open_result";
 export const VALUATION_SIM_APPLIED_EVENT = "trustsim_valuation_sim_applied";
+
+const GUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+export function isValidGuid(value?: string | null): value is string {
+  return typeof value === "string" && GUID_REGEX.test(value.trim());
+}
+
+export interface ValuationSimAppliedDetail {
+  simNumberId?: string;
+  valuationId?: string;
+  phoneNumber?: string;
+  price: number;
+}
+
+let foregroundValuationKey: string | null = null;
+
+export function setForegroundValuationKey(key: string | null): void {
+  foregroundValuationKey = key ? key.trim().toLowerCase() : null;
+}
+
+export function isForegroundValuationActive(jobId?: string | null, simNumberId?: string | null): boolean {
+  if (!foregroundValuationKey) return false;
+  if (jobId && foregroundValuationKey === `job:${jobId.trim().toLowerCase()}`) return true;
+  if (simNumberId && foregroundValuationKey === `sim:${simNumberId.trim().toLowerCase()}`) return true;
+  return false;
+}
 
 export const VALUATION_STEP_LABELS = [
   "Bóc tách nhịp số & tổ hợp Regex từ DB",
@@ -385,6 +412,54 @@ export const aiValuationService = {
     } catch (err) {
       throw mapValuationAuthError(err, "Không thể áp dụng giá định giá AI.");
     }
+  },
+
+  /**
+   * Helper hợp nhất để áp dụng giá định giá AI vào SIM:
+   * - Yêu cầu suggestedPrice > 0 và ít nhất 1 GUID hợp lệ (valuationId ưu tiên, fallback simNumberId).
+   * - Nếu thiếu cả hai ID hợp lệ sẽ ném lỗi rõ ràng (tuyệt đối không báo thành công giả).
+   * - Chỉ phát sự kiện VALUATION_SIM_APPLIED_EVENT sau khi API xác nhận thành công.
+   */
+  async applySimValuationPrice(params: {
+    valuationId?: string | null;
+    simNumberId?: string | null;
+    phoneNumber?: string;
+    suggestedPrice?: number | null;
+  }): Promise<{ price: number; appliedVia: "valuation" | "simPrice" }> {
+    const newPrice = typeof params.suggestedPrice === "number" ? Math.round(params.suggestedPrice) : NaN;
+    if (!Number.isFinite(newPrice) || newPrice <= 0) {
+      throw new Error("Mức giá định giá AI không hợp lệ để áp dụng vào SIM.");
+    }
+
+    const validValuationId = isValidGuid(params.valuationId) ? params.valuationId.trim() : null;
+    const validSimNumberId = isValidGuid(params.simNumberId) ? params.simNumberId.trim() : null;
+
+    if (!validValuationId && !validSimNumberId) {
+      throw new Error(
+        "Thiếu mã định giá hoặc mã SIM hợp lệ từ hệ thống. Vui lòng thẩm định lại trước khi áp dụng giá."
+      );
+    }
+
+    let appliedVia: "valuation" | "simPrice";
+    if (validValuationId) {
+      await this.applyValuationPrice(validValuationId);
+      appliedVia = "valuation";
+    } else {
+      await updateSimPrice(validSimNumberId!, newPrice);
+      appliedVia = "simPrice";
+    }
+
+    if (typeof window !== "undefined") {
+      const detail: ValuationSimAppliedDetail = {
+        simNumberId: validSimNumberId || undefined,
+        valuationId: validValuationId || undefined,
+        phoneNumber: params.phoneNumber,
+        price: newPrice,
+      };
+      window.dispatchEvent(new CustomEvent<ValuationSimAppliedDetail>(VALUATION_SIM_APPLIED_EVENT, { detail }));
+    }
+
+    return { price: newPrice, appliedVia };
   },
 
   /**

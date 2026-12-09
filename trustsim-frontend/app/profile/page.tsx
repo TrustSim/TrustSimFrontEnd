@@ -34,7 +34,7 @@ const TABS: { key: ProfileTab; icon: React.ComponentType<{ size?: number }>; lab
   { key: "ekyc", icon: Icons.ShieldCheck, label: "Xác thực eKYC" },
   { key: "auctions", icon: Icons.Inbox, label: "SIM sở hữu" },
   { key: "bids", icon: Icons.Gavel, label: "Đang đấu giá" },
-  { key: "settlements", icon: Icons.FileCheck, label: "Hoàn tất giao dịch" },
+  { key: "settlements", icon: Icons.FileCheck, label: "Ký quỹ & quyền mua" },
   { key: "transactions", icon: Icons.Wallet, label: "Giao dịch ví" },
   { key: "contracts", icon: Icons.FileText, label: "Hợp đồng" },
   { key: "settings", icon: Icons.Settings, label: "Cài đặt & Bảo mật" },
@@ -63,6 +63,7 @@ function ProfilePageInner() {
 
   // Modals state
   const [depositModalOpen, setDepositModalOpen] = useState(false);
+  const [depositInitialAmount, setDepositInitialAmount] = useState<number>();
   const [withdrawModalOpen, setWithdrawModalOpen] = useState(false);
   const [walletRefreshKey, setWalletRefreshKey] = useState(0);
 
@@ -74,14 +75,19 @@ function ProfilePageInner() {
     [router]
   );
 
-  const addToast = (toast: Omit<ToastMessage, "id">) => {
+  const addToast = useCallback((toast: Omit<ToastMessage, "id">) => {
     showToast(toast);
+  }, []);
+
+  const openDeposit = (amount?: number) => {
+    setDepositInitialAmount(amount);
+    setDepositModalOpen(true);
   };
 
   const fetchWallet = () => {
     if (authService.isAuthenticated()) {
       walletService
-        .getMyWallet()
+        .getMyWallet({ includeDemoDeposits: false })
         .then((data) => setWallet(data))
         .catch(() => { });
     }
@@ -117,7 +123,7 @@ function ProfilePageInner() {
           .then((data) => setProfile(data))
           .catch(() => { }),
         walletService
-          .getMyWallet()
+          .getMyWallet({ includeDemoDeposits: false })
           .then((data) => setWallet(data))
           .catch(() => { }),
         fetchKyc(),
@@ -202,10 +208,11 @@ function ProfilePageInner() {
   const lockedBalance = wallet?.lockedBalance ?? profile?.wallet?.lockedBalance ?? 0;
 
   return (
-    <div className="min-h-screen bg-[#F7F8FD] text-[#0B1630] font-sans flex flex-col pt-16">
+    <div className="bg-[#F7F8FD] text-[#0B1630] font-sans flex flex-col pt-16 pb-10">
       {/* Modals */}
       <DepositModal
         isOpen={depositModalOpen}
+        initialAmount={depositInitialAmount}
         onClose={() => setDepositModalOpen(false)}
         onSuccess={() => {
           fetchWallet();
@@ -380,7 +387,7 @@ function ProfilePageInner() {
               <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setDepositModalOpen(true)}
+                  onClick={() => openDeposit()}
                   className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-b from-[#0B2A6B] to-[#001743] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-transform hover:-translate-y-0.5 active:scale-95"
                 >
                   <Plus size={13} /> Nạp tiền
@@ -433,11 +440,10 @@ function ProfilePageInner() {
             </nav>
           </aside>
 
-          {/* Active Tab Main Content (Component Scroll Container - No Page Scroll Needed) */}
+          {/* Active Tab Main Content (Natural page flow so sticky sidebar & Footer work cleanly) */}
           <main className="min-w-0">
             <SigningSetupNotice />
-            {/* Tab Body Render with Component Scroll */}
-            <div className="rounded-[28px] border border-[rgba(0,23,67,0.08)] bg-white p-4 sm:p-5 shadow-xs max-h-[calc(100vh-175px)] overflow-y-auto overscroll-contain custom-profile-scroll">
+            <div className="rounded-[24px] border border-[rgba(0,23,67,0.08)] bg-white p-4 sm:p-5 shadow-xs">
               {activeTab === "overview" && (
                 <OverviewTab
                   user={user}
@@ -471,12 +477,13 @@ function ProfilePageInner() {
               {activeTab === "settlements" && (
                 <SettlementsTab
                   addToast={addToast}
-                  onOpenDeposit={() => setDepositModalOpen(true)}
+                  onOpenDeposit={openDeposit}
+                  refreshTrigger={walletRefreshKey}
                 />
               )}
               {activeTab === "transactions" && (
                 <TransactionsTab
-                  onOpenDeposit={() => setDepositModalOpen(true)}
+                  onOpenDeposit={() => openDeposit()}
                   onOpenWithdraw={() => setWithdrawModalOpen(true)}
                   addToast={addToast}
                   refreshTrigger={walletRefreshKey}

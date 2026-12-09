@@ -36,6 +36,20 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    const handleSidebarAutoCollapse = (e: Event) => {
+      if (window.innerWidth < 1024) return;
+      const detail = (e as CustomEvent<{ collapsed?: boolean }>).detail;
+      if (typeof detail?.collapsed === "boolean") {
+        setCollapsed(detail.collapsed);
+      }
+    };
+    window.addEventListener("trustsim_admin_sidebar_collapse", handleSidebarAutoCollapse);
+    return () => {
+      window.removeEventListener("trustsim_admin_sidebar_collapse", handleSidebarAutoCollapse);
+    };
+  }, []);
+
   return (
     <div className="admin-shell min-h-screen flex text-[#001743] font-sans antialiased overflow-x-hidden">
       {mobileOpen && (
@@ -49,6 +63,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed((value) => !value)}
         currentTab={currentTab}
+        userRole={user?.role}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
       />

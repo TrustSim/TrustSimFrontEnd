@@ -26,7 +26,7 @@ export default function EkycReviewForm({ result, frontPreview, backPreview, busy
   }}>
     <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
       <h3 className="font-bold text-[#001743]">Kiểm tra thông tin định danh</h3>
-      <p className="mt-2 text-sm text-slate-700">Đối chiếu với ảnh giấy tờ và sửa những chỗ AI đọc chưa đúng. Hồ sơ sẽ được chuyên viên kiểm tra trước khi xác thực.</p>
+      <p className="mt-2 text-sm text-slate-700">Đối chiếu với ảnh giấy tờ và sửa những chỗ AI đọc chưa đúng. Nếu thông tin được chỉnh sửa hoặc hồ sơ chưa đạt điều kiện tự động, chuyên viên sẽ kiểm tra.</p>
       <p className="mt-2 text-xs text-slate-600">{result.reviewExpiresAt ? `Gửi trước ${new Date(result.reviewExpiresAt).toLocaleTimeString("vi-VN")}.` : "Vui lòng phân tích lại để tạo phiên mới."}</p>
     </div>
     <div className="grid gap-5 md:grid-cols-2">

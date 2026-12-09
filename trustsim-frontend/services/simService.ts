@@ -142,6 +142,8 @@ export interface MySimItemDto {
   formatRhythmName: string;
   categoryNames: string[];
   ownerId?: string;
+  acquisitionType?: number | string | null;
+  acquisitionTypeName?: string | null;
   verificationStatus?: number | string;
   activeAuctionId?: string;
   createdDate: string;
