@@ -1,4 +1,4 @@
-import { apiFetch } from "./apiClient";
+import apiClient, { apiFetch } from "./apiClient";
 import type { PagedResult } from "@/types/common";
 
 export type ConversationType = "DIRECT" | "SUPPORT";
@@ -78,5 +78,12 @@ export const chatService = {
     if (content.trim()) body.append("Content", content.trim());
     if (attachment) body.append("AttachmentFile", attachment);
     return requireData(apiFetch<ChatMessage>(`/Chat/conversations/${encodeURIComponent(id)}/messages`, { method: "POST", body }), "Không thể gửi tin nhắn");
+  },
+  fetchAttachmentBlob: async (conversationId: string, messageId: string, download = false) => {
+    const response = await apiClient.get<Blob>(
+      `/api/Chat/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/attachment${download ? "?download=true" : ""}`,
+      { responseType: "blob" }
+    );
+    return response.data;
   },
 };

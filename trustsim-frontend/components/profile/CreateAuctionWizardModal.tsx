@@ -220,6 +220,8 @@ export default function CreateAuctionWizardModal({
   const [minimumUniqueBiddersForRunnerUp] = useState<number>(2);
   const [requireSellerApprovalForRunnerUp, setRequireSellerApprovalForRunnerUp] =
     useState<boolean>(true);
+  const [requireMinTwoParticipants, setRequireMinTwoParticipants] =
+    useState<boolean>(false);
 
   // Quy tắc đấu giá giá xuống (Hà Lan)
   const [dutchDecreaseAmount, setDutchDecreaseAmount] = useState<number>(500_000);
@@ -606,13 +608,17 @@ export default function CreateAuctionWizardModal({
     const runnerUpText = requireSellerApprovalForRunnerUp
       ? "Duyệt người về nhì: Bật"
       : "Duyệt người về nhì: Tắt";
-    return `${extText} · Tối đa ${maxStepMultiplier}x bước giá · ${runnerUpText}`;
+    const minTwoText = requireMinTwoParticipants
+      ? "Tối thiểu 2 người cọc: Bật"
+      : "Tối thiểu 2 người cọc: Tắt";
+    return `${extText} · Tối đa ${maxStepMultiplier}x bước giá · ${runnerUpText} · ${minTwoText}`;
   }, [
     enableAutoExtension,
     extensionDurationSeconds,
     extensionThresholdSeconds,
     maxStepMultiplier,
     requireSellerApprovalForRunnerUp,
+    requireMinTwoParticipants,
   ]);
 
   // Yêu cầu gợi ý định giá thông minh
@@ -970,6 +976,7 @@ export default function CreateAuctionWizardModal({
         maxPriceGapRatioForRunnerUp: Number(maxPriceGapRatioForRunnerUp),
         minimumUniqueBiddersForRunnerUp: Number(minimumUniqueBiddersForRunnerUp),
         requireSellerApprovalForRunnerUp: requireSellerApprovalForRunnerUp,
+        requireMinTwoParticipants,
         dutchDecreaseAmount:
           auctionType === AuctionTypeEnum.DUTCH
             ? Number(dutchDecreaseAmount)
@@ -2111,6 +2118,34 @@ export default function CreateAuctionWizardModal({
                               />
                             </div>
                           </div>
+
+                          {/* Quy tắc tối thiểu 2 người mở phiên */}
+                          <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+                            <div className="flex items-start justify-between gap-3">
+                              <label
+                                htmlFor="min-two-participants-toggle-english"
+                                className="cursor-pointer space-y-0.5"
+                              >
+                                <span className="text-sm font-semibold text-slate-900 block">
+                                  Yêu cầu tối thiểu 2 người đặt cọc để mở phiên
+                                </span>
+                                <span className="text-[13px] text-slate-600 block">
+                                  Nếu bật, phiên chỉ mở khi có ít nhất 2 tài khoản khác nhau
+                                  đặt cọc hợp lệ trước giờ bắt đầu; không đủ sẽ tự hủy và hoàn cọc.
+                                </span>
+                              </label>
+                              <input
+                                id="min-two-participants-toggle-english"
+                                type="checkbox"
+                                checked={requireMinTwoParticipants}
+                                onChange={(e) => {
+                                  setHasUserEdited(true);
+                                  setRequireMinTwoParticipants(e.target.checked);
+                                }}
+                                className="size-5 mt-0.5 accent-[#001743] rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/25"
+                              />
+                            </div>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -2252,6 +2287,67 @@ export default function CreateAuctionWizardModal({
                         </div>
                       </div>
                     )}
+
+                    {/* Cài đặt nâng cao cho phiên Hà Lan */}
+                    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setShowAdvancedRules((prev) => !prev)}
+                        aria-expanded={showAdvancedRules}
+                        aria-controls="wizard-advanced-rules-dutch"
+                        className="w-full min-h-[44px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/25"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900">
+                            Tùy chỉnh nâng cao
+                          </div>
+                          <div className="text-[13px] text-slate-500 truncate">
+                            {requireMinTwoParticipants
+                              ? "Tối thiểu 2 người cọc để mở phiên: Bật"
+                              : "Tối thiểu 2 người cọc để mở phiên: Tắt (1 người đặt cọc vẫn mở phiên)"}
+                          </div>
+                        </div>
+                        <ChevronDown
+                          className={`size-5 text-slate-500 shrink-0 transition-transform motion-reduce:transition-none ${
+                            showAdvancedRules ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
+
+                      {showAdvancedRules && (
+                        <div
+                          id="wizard-advanced-rules-dutch"
+                          className="px-4 pb-4 pt-4 border-t border-slate-200 bg-slate-50/40"
+                        >
+                          <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+                            <div className="flex items-start justify-between gap-3">
+                              <label
+                                htmlFor="min-two-participants-toggle-dutch"
+                                className="cursor-pointer space-y-0.5"
+                              >
+                                <span className="text-sm font-semibold text-slate-900 block">
+                                  Yêu cầu tối thiểu 2 người đặt cọc để mở phiên
+                                </span>
+                                <span className="text-[13px] text-slate-600 block">
+                                  Mặc định tắt: phiên Hà Lan có thể bắt đầu với 1 người đặt cọc
+                                  hợp lệ. Khi bật, cần ít nhất 2 tài khoản khác nhau đặt cọc mới mở phiên.
+                                </span>
+                              </label>
+                              <input
+                                id="min-two-participants-toggle-dutch"
+                                type="checkbox"
+                                checked={requireMinTwoParticipants}
+                                onChange={(e) => {
+                                  setHasUserEdited(true);
+                                  setRequireMinTwoParticipants(e.target.checked);
+                                }}
+                                className="size-5 mt-0.5 accent-[#001743] rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/25"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

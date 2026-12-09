@@ -74,7 +74,6 @@ export const ADMIN_NAV_SECTIONS: NavSection[] = [
     items: [
       { id: "transfer-review", label: "Kiểm duyệt chuyển nhượng", tab: "transfer-review", icon: FileText },
       { id: "disputes", label: "Khiếu nại", tab: "disputes", icon: AlertOctagon },
-      { id: "kyc", label: "Đối soát eKYC", tab: "kyc", href: "/admin/kyc", icon: ShieldCheck },
       { id: "support-chat", label: "Hộp thư hỗ trợ", tab: "support-chat", icon: MessageCircle },
       { id: "documents", label: "Tài liệu & Chính sách", tab: "documents", icon: FileText, roles: ["ADMIN"] },
       { id: "audit-logs", label: "Nhật ký kiểm toán", tab: "audit-logs", icon: ScrollText, roles: ["ADMIN"] },

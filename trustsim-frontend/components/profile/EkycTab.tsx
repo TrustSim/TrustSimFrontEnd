@@ -84,11 +84,11 @@ export default function EkycTab({
           </button>
           <button
             onClick={() => setIsModalOpen(true)}
-            disabled={isPending || loading}
+            disabled={loading}
             className="rounded-full bg-[#001743] hover:bg-[#0A2558] text-white px-4 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Icons.ShieldCheck size={14} />
-            <span>{isVerified ? "Cập nhật lại CCCD" : isRejected ? "Nộp lại hồ sơ eKYC" : isPending ? "Đang chờ xác minh" : "Bắt đầu xác thực eKYC"}</span>
+            <span>{isVerified ? "Cập nhật lại CCCD" : isRejected || isPending ? "Nộp lại hồ sơ eKYC" : "Bắt đầu xác thực eKYC"}</span>
           </button>
         </div>
       </div>
@@ -149,10 +149,10 @@ export default function EkycTab({
           </div>
           <div className="flex-1">
             <h3 className="text-xs font-bold text-amber-950 m-0">
-              Hồ sơ eKYC đang trong tiến trình đối soát tự động
+              Hồ sơ eKYC trước đó chưa hoàn tất xác thực tự động
             </h3>
             <p className="text-[11px] text-amber-800 m-0 mt-0.5 leading-relaxed">
-              Hệ thống đang tự động kiểm tra tính nguyên vẹn của ảnh CCCD và đối chiếu khuôn mặt.
+              Hệ thống hiện xác thực tự động bằng Amazon Rekognition (ngưỡng ≥ 80%). Bạn có thể bấm <strong>&quot;Nộp lại hồ sơ eKYC&quot;</strong> để chụp ảnh CCCD và khuôn mặt rõ nét và được duyệt ngay.
             </p>
             {kycStatus?.submittedAt && (
               <div className="text-[10px] text-amber-900 mt-1 font-semibold font-mono">
@@ -857,10 +857,13 @@ function EkycWizardModal({
     setErrorDetails(null);
     try {
       const result = await ekycService.confirmEkyc(analysisResult.verificationId, analysisResult.reviewVersion, data);
+      const approved = ekycService.isVerified(result.verificationStatus);
       addToast({
-        type: "success",
-        title: ekycService.isVerified(result.verificationStatus) ? "Đã xác thực danh tính" : "Đã gửi hồ sơ đối soát",
-        message: ekycService.isVerified(result.verificationStatus) ? "Thông tin định danh đã được xác minh." : "Hồ sơ đang chờ chuyên viên kiểm tra. Thông tin định danh chính thức chưa thay đổi.",
+        type: approved ? "success" : "warning",
+        title: approved ? "Đã xác thực danh tính thành công" : "Hồ sơ cần chụp và nộp lại",
+        message: approved
+          ? "Thông tin định danh đã được xác minh tự động bằng Amazon Rekognition."
+          : "Thông tin xác nhận chưa khớp dữ liệu OCR trên giấy tờ hoặc ảnh chưa đạt điều kiện tự duyệt (≥ 80%). Vui lòng chụp lại rõ nét và nộp lại.",
       });
       onSuccess();
     } catch (err: any) {
