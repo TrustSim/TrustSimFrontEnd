@@ -24,7 +24,10 @@ export class ApiError extends Error {
 
 export const apiClient = axios.create({
   baseURL: getApiBaseUrl(),
-  withCredentials: true, // BẮT BUỘC: để tự động gửi HttpOnly Cookie chứa refreshToken
+  withCredentials: true,
+  headers: {
+    "ngrok-skip-browser-warning": "true",
+  },
 });
 
 // 1. Request Interceptor: Tự động đính kèm Access Token vào Header

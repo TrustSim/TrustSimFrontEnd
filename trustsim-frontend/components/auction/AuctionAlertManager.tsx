@@ -17,10 +17,10 @@ import styles from "./AuctionAlertManager.module.css";
 const MAX_PREFERENCES = 10;
 const MAX_PRICE_VALUE = 999_999_999_999_999;
 
-const AUCTION_TYPE_OPTIONS: Array<{ value: number | null; label: string }> = [
-  { value: null, label: "Mọi kiểu" },
-  { value: 0, label: "Kiểu Anh (Tăng dần)" },
-  { value: 1, label: "Kiểu Hà Lan (Giảm dần)" },
+const AUCTION_TYPE_OPTIONS: Array<{ value: number | null; label: string; sub?: string }> = [
+  { value: null, label: "Mọi kiểu", sub: "Tất cả phiên" },
+  { value: 0, label: "Kiểu Anh", sub: "Tăng dần" },
+  { value: 1, label: "Kiểu Hà Lan", sub: "Giảm dần" },
 ];
 
 const BUDGET_PRESETS: Array<{ label: string; min: number | null; max: number | null }> = [
@@ -1276,7 +1276,8 @@ export default function AuctionAlertManager({
                           updateFormCriteria((prev) => ({ ...prev, auctionType: opt.value }))
                         }
                       >
-                        {opt.label}
+                        <span className={styles.segOptionTitle}>{opt.label}</span>
+                        {opt.sub && <span className={styles.segOptionSub}>{opt.sub}</span>}
                       </button>
                     ))}
                   </div>
