@@ -60,6 +60,14 @@ export enum WalletTransactionSortBy {
   TransactionCode = 5,
 }
 
+export enum WalletSortBy {
+  CreatedDate = 1,
+  AvailableBalance = 2,
+  LockedBalance = 3,
+  Status = 4,
+  UserName = 5,
+}
+
 export enum LedgerJournalSortBy {
   PostedAt = 1,
   CreatedDate = 2,

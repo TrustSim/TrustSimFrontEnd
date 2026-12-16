@@ -4,6 +4,7 @@ import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { authService } from "@/services/authService";
+import { resolvePostLoginRedirect } from "@/services/adminRbac";
 import { ToastContainer, ToastMessage } from "@/components/ui/Toast";
 import AuthShowcase from "@/components/auth/AuthShowcase";
 
@@ -101,15 +102,9 @@ function LoginFormContent() {
         duration: 2500,
       });
 
-      // Điều hướng tùy theo Role hoặc redirect URL
+      // Điều hướng tùy theo Role và redirect URL hợp lệ
       setTimeout(() => {
-        if (redirectUrl) {
-          window.location.href = decodeURIComponent(redirectUrl);
-        } else if (authData.role?.toUpperCase() === "ADMIN") {
-          window.location.href = "/admin";
-        } else {
-          window.location.href = "/";
-        }
+        window.location.href = resolvePostLoginRedirect(authData.role, redirectUrl);
       }, 800);
     } catch (err: any) {
       addToast({

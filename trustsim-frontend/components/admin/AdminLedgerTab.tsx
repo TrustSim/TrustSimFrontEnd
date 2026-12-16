@@ -1,6 +1,7 @@
 /* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: design.md · designed-as-app */
 "use client";
 import React, { useState, useCallback, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import {
   BookOpen,
   Download,
@@ -66,6 +67,58 @@ const LOAI_GIAO_DICH_LABELS: Record<string, string> = {
 
 const getLedgerTransactionLabel = (type?: string) => type ? LOAI_GIAO_DICH_LABELS[type] || type : "—";
 const getJournalStatusLabel = (status?: string) => status === "POSTED" ? "Đã ghi sổ" : status === "REVERSED" ? "Đã đảo bút toán" : status || "—";
+
+const ANOMALY_TYPE_LABELS: Record<string, string> = {
+  SEQUENCE_GAP: "Gián đoạn số thứ tự",
+  PREV_HASH_BROKEN: "Đứt gãy liên kết PrevHash",
+  HASH_MISMATCH: "Sai lệch mã băm SHA-256",
+  SIGNATURE_INVALID: "Chữ ký dòng bút toán không hợp lệ",
+  DOUBLE_ENTRY_UNBALANCED: "Chứng từ mất cân bằng Nợ/Có",
+  JOURNAL_SIGNATURE_INVALID: "Chữ ký số chứng từ không hợp lệ",
+};
+
+function AnomaliesTable({ anomalies }: { anomalies: LedgerIntegrityReportDto["anomalies"] }) {
+  if (!anomalies || anomalies.length === 0) return null;
+  return (
+    <div className="rounded-xl border border-rose-200 overflow-hidden shadow-2xs">
+      <div className="px-4 py-2.5 bg-rose-100/70 text-xs font-bold text-rose-800 border-b border-rose-200">
+        Phát hiện {anomalies.length} bất thường trong sổ cái
+      </div>
+      <div className="overflow-x-auto max-h-[250px] overflow-y-auto">
+        <table className="w-full text-xs">
+          <thead className="bg-rose-50 text-rose-700 text-[10px] font-semibold uppercase border-b border-rose-100">
+            <tr>
+              <th className="px-4 py-2 text-left">Số thứ tự</th>
+              <th className="px-4 py-2 text-left">Loại bất thường</th>
+              <th className="px-4 py-2 text-left">Mô tả chi tiết</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-rose-100">
+            {anomalies.map((a, i) => (
+              <tr key={`${a.entryId}-${i}`} className="bg-white hover:bg-rose-50/30">
+                <td className="px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap">#{a.sequenceNumber}</td>
+                <td className="px-4 py-2.5">
+                  <div className="font-semibold text-rose-700">
+                    {ANOMALY_TYPE_LABELS[a.anomalyType] || a.anomalyType}
+                  </div>
+                  <div className="font-mono text-[10px] text-slate-400">{a.anomalyType}</div>
+                </td>
+                <td className="px-4 py-2.5 text-slate-600">
+                  <div>{a.description}</div>
+                  {(a.expectedValue || a.actualValue) && (
+                    <div className="mt-1 font-mono text-[10px] text-slate-400 break-all">
+                      Kỳ vọng: {a.expectedValue || "—"} · Thực tế: {a.actualValue || "—"}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 
 // ─── Badges ───────────────────────────────────────────────────────────────────
 function LoaiGiaoDichBadge({ type }: { type: string }) {
@@ -289,9 +342,11 @@ const formatAccountName = (code: string, rawName: string) => {
 function AuditReportModal({
   report,
   onClose,
+  onGoToWallets,
 }: {
   report: LedgerIntegrityReportDto;
   onClose: () => void;
+  onGoToWallets: () => void;
 }) {
   const isOk = !report.isFraudDetected;
   const alertMsg = sanitizeAlertMessage(report.fraudAlertMessage);
@@ -422,6 +477,33 @@ function AuditReportModal({
             </div>
           )}
 
+          {/* Bảng bất thường nếu có */}
+          <AnomaliesTable anomalies={report.anomalies} />
+
+          {/* Thông báo tự động LOCKED ví khi lệch số dư */}
+          {!report.isBalanceReconciled && (
+            <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-rose-900 leading-relaxed">
+                <div className="font-bold text-rose-800">
+                  Ví lệch số dư đã tự động chuyển sang trạng thái Khóa toàn phần (LOCKED)
+                </div>
+                <p className="mt-0.5 text-rose-700">
+                  Hệ thống tự động chặn Nạp, Rút và Đấu giá đối với các ví bị lệch để bảo vệ toàn vẹn tài chính. Vui lòng kiểm tra và điều chỉnh số dư trước khi mở khóa.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onGoToWallets();
+                }}
+                className="px-3.5 py-2 bg-[#001743] hover:bg-[#00266B] text-white text-xs font-bold rounded-lg transition-colors shrink-0 cursor-pointer"
+              >
+                Mở Quản lý Ví →
+              </button>
+            </div>
+          )}
+
           {/* Hộp thông điệp cảnh báo / kết luận */}
           {alertMsg && (
             <div className={`p-4 rounded-xl border flex items-start gap-3 ${
@@ -531,33 +613,7 @@ function ChainReportModal({
           </div>
 
           {/* Danh sách bất thường nếu có */}
-          {report.anomalies && report.anomalies.length > 0 && (
-            <div className="rounded-xl border border-rose-200 overflow-hidden shadow-2xs">
-              <div className="px-4 py-2.5 bg-rose-100/70 text-xs font-bold text-rose-800 border-b border-rose-200">
-                Phát hiện {report.anomalies.length} bất thường trong chuỗi
-              </div>
-              <div className="overflow-x-auto max-h-[250px] overflow-y-auto">
-                <table className="w-full text-xs">
-                  <thead className="bg-rose-50 text-rose-700 text-[10px] font-semibold uppercase border-b border-rose-100">
-                    <tr>
-                      <th className="px-4 py-2 text-left">Số thứ tự</th>
-                      <th className="px-4 py-2 text-left">Loại bất thường</th>
-                      <th className="px-4 py-2 text-left">Mô tả chi tiết</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-rose-100">
-                    {report.anomalies.map((a, i) => (
-                      <tr key={i} className="bg-white hover:bg-rose-50/30">
-                        <td className="px-4 py-2.5 font-mono text-slate-700">#{a.sequenceNumber}</td>
-                        <td className="px-4 py-2.5 font-semibold text-rose-700">{a.anomalyType}</td>
-                        <td className="px-4 py-2.5 text-slate-600">{a.description}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+          <AnomaliesTable anomalies={report.anomalies} />
 
           {/* Thông điệp cảnh báo / an toàn */}
           <div className={`p-4 rounded-xl border flex items-start gap-3 ${
@@ -592,6 +648,7 @@ function ChainReportModal({
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function AdminLedgerTab() {
+  const router = useRouter();
   const [journals, setJournals] = useState<PagedResult<LedgerJournalDto> | null>(null);
   const [journalLoading, setJournalLoading] = useState(false);
   const [journalError, setJournalError] = useState("");
@@ -681,9 +738,16 @@ export default function AdminLedgerTab() {
       const res = await walletService.adminGetLedgerAudit();
       setAuditReport(res);
       setShowAuditModal(true);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("trustsim_admin_wallets_updated"));
+      }
       const ok = !res.isFraudDetected;
       showToast(
-        ok ? "Đối soát hoàn tất — Không phát hiện bất thường!" : "Cảnh báo! Phát hiện sai lệch số dư trong sổ cái!",
+        ok
+          ? "Đối soát hoàn tất — Không phát hiện bất thường!"
+          : !res.isBalanceReconciled
+            ? "Cảnh báo! Phát hiện sai lệch số dư — Ví lệch đã tự động chuyển sang LOCKED!"
+            : "Cảnh báo! Phát hiện bất thường toàn vẹn sổ cái!",
         ok ? "success" : "error"
       );
     } catch (e: any) {
@@ -801,7 +865,11 @@ export default function AdminLedgerTab() {
 
       {/* ── Audit Report Modal ── */}
       {showAuditModal && auditReport && (
-        <AuditReportModal report={auditReport} onClose={() => setShowAuditModal(false)} />
+        <AuditReportModal
+          report={auditReport}
+          onClose={() => setShowAuditModal(false)}
+          onGoToWallets={() => router.push("/admin?tab=wallets")}
+        />
       )}
 
       {/* ── Chain Report Modal ── */}

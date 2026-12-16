@@ -15,7 +15,7 @@ import {
   Layers,
   Sparkles,
 } from "lucide-react";
-import { OwnedSim } from "../../types/types";
+import { getOwnedSimLifecycleMeta, OwnedSim } from "../../types/types";
 import { ToastMessage } from "@/components/ui/Toast";
 import { useModalDialog } from "@/components/ui/useModalDialog";
 import {
@@ -46,6 +46,7 @@ export default function SimDetailModal({
   addToast,
 }: SimDetailModalProps) {
   const isOwnerVerified = sim.ownershipStatus === "VERIFIED_OWNER";
+  const lifecycle = getOwnedSimLifecycleMeta(sim);
   const [currentEstimatedValue, setCurrentEstimatedValue] = useState<number>(sim.estimatedValue || 0);
   const [showAiModal, setShowAiModal] = useState<boolean>(false);
 
@@ -187,9 +188,18 @@ export default function SimDetailModal({
 
                   <button
                     type="button"
-                    onClick={() => setShowAiModal(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-full text-xs font-bold transition-colors cursor-pointer active:scale-[0.98]"
-                    title="Mở bảng thẩm định AI chuyên sâu cho số SIM này"
+                    disabled={!lifecycle.canMutate}
+                    onClick={() => lifecycle.canMutate && setShowAiModal(true)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 border rounded-full text-xs font-bold transition-colors ${
+                      lifecycle.canMutate
+                        ? "bg-white/15 hover:bg-white/25 border-white/25 text-white cursor-pointer active:scale-[0.98]"
+                        : "bg-white/5 border-white/10 text-white/40 cursor-not-allowed"
+                    }`}
+                    title={
+                      lifecycle.canMutate
+                        ? "Mở bảng thẩm định AI chuyên sâu cho số SIM này"
+                        : `Không thể áp giá khi SIM đang ${lifecycle.label.toLowerCase()}`
+                    }
                   >
                     <Sparkles size={12} className="text-amber-300" />
                     <span>Thẩm định AI</span>
@@ -231,7 +241,7 @@ export default function SimDetailModal({
                     <span>Trạng thái sàn</span>
                   </div>
                   <div className="text-xs font-bold text-[#001743]">
-                    {sim.hasActiveAuction ? "Đang mở đấu giá" : "Trong kho cá nhân"}
+                    {lifecycle.label}
                   </div>
                 </div>
               </div>
@@ -281,24 +291,36 @@ export default function SimDetailModal({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={!lifecycle.canMutate}
                   onClick={() => {
+                    if (!lifecycle.canMutate) return;
                     onClose();
                     onOpenUpdate(effectiveSim);
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-2 border border-[#d6e0f0] bg-white hover:bg-slate-50 text-slate-700 rounded-full text-xs font-semibold transition-colors cursor-pointer"
-                  title="Chỉnh sửa thông tin SIM"
+                  className={`inline-flex items-center gap-1 px-3 py-2 border rounded-full text-xs font-semibold transition-colors ${
+                    lifecycle.canMutate
+                      ? "border-[#d6e0f0] bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
+                      : "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
+                  }`}
+                  title={lifecycle.canMutate ? "Chỉnh sửa thông tin SIM" : `Không thể sửa khi SIM đang ${lifecycle.label.toLowerCase()}`}
                 >
                   <Pencil size={13} />
                   <span>Sửa</span>
                 </button>
                 <button
                   type="button"
+                  disabled={!lifecycle.canMutate}
                   onClick={() => {
+                    if (!lifecycle.canMutate) return;
                     onClose();
                     onOpenDelete(effectiveSim);
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-2 border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 rounded-full text-xs font-semibold transition-colors cursor-pointer"
-                  title="Xóa SIM khỏi kho"
+                  className={`inline-flex items-center gap-1 px-3 py-2 border rounded-full text-xs font-semibold transition-colors ${
+                    lifecycle.canMutate
+                      ? "border-rose-200 bg-white hover:bg-rose-50 text-rose-600 cursor-pointer"
+                      : "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
+                  }`}
+                  title={lifecycle.canMutate ? "Xóa SIM khỏi kho" : `Không thể xóa khi SIM đang ${lifecycle.label.toLowerCase()}`}
                 >
                   <Trash2 size={13} />
                   <span>Xóa</span>
@@ -313,7 +335,13 @@ export default function SimDetailModal({
                 >
                   Đóng
                 </button>
-                {isOwnerVerified ? (
+                {!lifecycle.canCreateAuction ? (
+                  <span
+                    className={`inline-flex items-center px-4 py-2 rounded-full text-xs font-bold border ${lifecycle.badgeCls}`}
+                  >
+                    {lifecycle.label}
+                  </span>
+                ) : isOwnerVerified ? (
                   <button
                     type="button"
                     onClick={() => {

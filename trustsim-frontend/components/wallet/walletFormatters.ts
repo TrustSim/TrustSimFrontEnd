@@ -1,4 +1,82 @@
 import type React from "react";
+import type { WalletStatus } from "@/types/wallet";
+
+export interface WalletStatusMeta {
+  status: WalletStatus;
+  label: string;
+  shortLabel: string;
+  canDeposit: boolean;
+  canWithdraw: boolean;
+  canBid: boolean;
+  canRegisterAuction: boolean;
+  canCreateAuction: boolean;
+  bannerText: string | null;
+  badgeCls: string;
+  dotCls: string;
+  bannerCls: string;
+  adminTone: "success" | "warning" | "danger";
+}
+
+const WALLET_STATUS_META_MAP: Record<WalletStatus, WalletStatusMeta> = {
+  ACTIVE: {
+    status: "ACTIVE",
+    label: "Hoạt động",
+    shortLabel: "Hoạt động",
+    canDeposit: true,
+    canWithdraw: true,
+    canBid: true,
+    canRegisterAuction: true,
+    canCreateAuction: true,
+    bannerText: null,
+    badgeCls: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dotCls: "bg-emerald-500",
+    bannerCls: "",
+    adminTone: "success",
+  },
+  FROZEN: {
+    status: "FROZEN",
+    label: "Đang đóng băng",
+    shortLabel: "Đóng băng",
+    canDeposit: true,
+    canWithdraw: false,
+    canBid: true,
+    canRegisterAuction: false,
+    canCreateAuction: false,
+    bannerText:
+      "Ví đang bị đóng băng (đang tham gia phiên mua / chờ thanh toán tới bước ký hợp đồng, hoặc tạm đóng băng bởi quản trị viên). Không thể rút tiền, đăng ký mua phiên khác hoặc tạo phiên bán mới; vẫn có thể nạp tiền và đặt giá tại phiên hiện tại.",
+    badgeCls: "bg-amber-50 text-amber-800 border-amber-200",
+    dotCls: "bg-amber-500",
+    bannerCls: "border-amber-200 bg-amber-50 text-amber-900",
+    adminTone: "warning",
+  },
+  LOCKED: {
+    status: "LOCKED",
+    label: "Ví bị khóa toàn phần",
+    shortLabel: "Bị khóa toàn phần",
+    canDeposit: false,
+    canWithdraw: false,
+    canBid: false,
+    canRegisterAuction: false,
+    canCreateAuction: false,
+    bannerText:
+      "Ví tiền của bạn đang bị khóa toàn phần. Vui lòng liên hệ quản trị viên/hỗ trợ để kiểm tra.",
+    badgeCls: "bg-rose-50 text-rose-700 border-rose-200",
+    dotCls: "bg-rose-600",
+    bannerCls: "border-rose-200 bg-rose-50 text-rose-900",
+    adminTone: "danger",
+  },
+};
+
+export function normalizeWalletStatus(status?: string | null): WalletStatus {
+  const normalized = String(status || "ACTIVE").toUpperCase();
+  if (normalized === "LOCKED") return "LOCKED";
+  if (normalized === "FROZEN") return "FROZEN";
+  return "ACTIVE";
+}
+
+export function getWalletStatusMeta(status?: string | null): WalletStatusMeta {
+  return WALLET_STATUS_META_MAP[normalizeWalletStatus(status)];
+}
 
 export const WALLET_NAVY_CARD_STYLE: React.CSSProperties = {
   background:

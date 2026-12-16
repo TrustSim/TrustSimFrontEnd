@@ -236,8 +236,8 @@ export default function PostAuctionSettlementTerminal({
       await auctionService.acceptRunnerUpOffer(auction.id);
       addToast({
         type: "success",
-        title: "Chấp thuận nhận mua SIM 🎉",
-        message: `Bạn đã trở thành chủ mới của SIM ${formatPhoneNumber(auction.simPhoneNumber)} với mức giá Á Quân. Hợp đồng chuyển nhượng đã kích hoạt!`,
+        title: "Đã nhận quyền mua Á quân 🎉",
+        message: `Hệ thống đã tái khóa cọc quy định cho SIM ${formatPhoneNumber(auction.simPhoneNumber)} và chuyển sang bước thanh toán phần tiền còn lại trước khi ký hợp đồng.`,
       });
       await onRefresh();
     } catch (err: any) {
@@ -728,7 +728,16 @@ export default function PostAuctionSettlementTerminal({
           <div className="p-3 bg-blue-50/60 border border-blue-200/60 rounded-xl text-[11px] text-blue-900 leading-relaxed flex items-start gap-2">
             <Info size={14} className="text-blue-600 shrink-0 mt-0.5" />
             <span>
-              Cam kết không rủi ro: Nếu bạn <strong>Từ chối</strong>, tiền đặt cọc <strong>{formatVND(mySettlement.depositLocked)}</strong> sẽ được hoàn trả 100% về ví ngay lập tức mà không bị trừ bất kỳ chi phí nào.
+              {mySettlement.depositLocked > 0 ? (
+                <>
+                  Cam kết không rủi ro: Nếu bạn <strong>Từ chối</strong>, tiền đặt cọc{" "}
+                  <strong>{formatVND(mySettlement.depositLocked)}</strong> sẽ được hoàn trả 100% về ví ngay lập tức mà không bị trừ bất kỳ chi phí nào.
+                </>
+              ) : (
+                <>
+                  Cam kết không rủi ro: Nếu bạn <strong>Từ chối</strong>, phiên đấu giá sẽ kết thúc mà không phát sinh giữ cọc hay ràng buộc nào. Nếu <strong>Chấp nhận</strong>, hệ thống sẽ tái khóa khoản cọc quy định (nếu có) và mở bước thanh toán phần tiền còn lại.
+                </>
+              )}
             </span>
           </div>
 

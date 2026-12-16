@@ -22,7 +22,7 @@ interface AppShellProps {
 /**
  * AppShell handles top-level Layout logic:
  * - Automatically renders public Navbar & Footer for storefront pages, including Login & Register
- * - Bypasses storefront Navbar & Footer only on Admin pages (/admin) which manage their own dedicated sidebar layouts.
+ * - Bypasses storefront Navbar & Footer only on Admin/Staff portal pages (/admin, /staff) which manage their own dedicated sidebar layouts.
  * - Hosts the global Toast notification container for instant UI feedback across all storefront flows.
  */
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
@@ -46,7 +46,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const isExcludedRoute = pathname?.startsWith("/admin") || /^\/trades\/[^/]+\/documents\/[^/]+$/.test(pathname || "");
+  const isExcludedRoute =
+    pathname?.startsWith("/admin") ||
+    pathname?.startsWith("/staff") ||
+    /^\/trades\/[^/]+\/documents\/[^/]+$/.test(pathname || "");
 
   if (isExcludedRoute) {
     return <>{children}</>;

@@ -43,10 +43,14 @@ import {
   deleteDocument,
   ingestDocumentFromUrl,
   uploadDocumentFile,
+  reingestDocument,
   getDocumentIngestStatus,
+  verifyPdfFonts,
   type DocumentDto,
   type DocumentTypeEnum,
+  type DocumentStatusEnum,
   type IngestDocumentResponseDto,
+  type PdfFontAuditResultDto,
 } from "@/services/documentService";
 import {
   RightDrawer,
@@ -60,12 +64,95 @@ import {
 import { Pagination } from "@/components/ui/Pagination";
 import { AdminSortButton, toggleSort, type SortDirection } from "@/components/admin/AdminPrimitives";
 import { DocumentSortBy } from "@/types/api-filters";
-import type { DocumentStatusEnum } from "@/services/documentService";
+
+const MAX_DOCUMENT_NAME_LENGTH = 250;
+const MAX_LINK_URL_LENGTH = 1000;
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const ALLOWED_UPLOAD_EXTENSIONS = [".pdf", ".docx", ".txt", ".md", ".html", ".htm", ".csv"];
+const INGEST_POLL_INTERVAL_MS = 2500;
+const INGEST_POLL_TIMEOUT_MS = 180_000;
+
+function isSafePublicHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "0.0.0.0" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host.endsWith(".localhost") ||
+      host.startsWith("127.") ||
+      host.startsWith("10.") ||
+      host.startsWith("192.168.") ||
+      host.startsWith("169.254.")
+    ) {
+      return false;
+    }
+    if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeStatusString(status?: string | number): DocumentStatusEnum {
+  if (typeof status === "number") {
+    const map: DocumentStatusEnum[] = ["PENDING", "CRAWLING", "PROCESSING", "INDEXED", "FAILED"];
+    return map[status] ?? "PENDING";
+  }
+  const upper = String(status ?? "PENDING").toUpperCase();
+  if (upper === "CRAWLING" || upper === "PROCESSING" || upper === "INDEXED" || upper === "FAILED") {
+    return upper;
+  }
+  return "PENDING";
+}
+
+function getStatusBadgeProps(status?: string | number): { color: string; label: string } {
+  switch (normalizeStatusString(status)) {
+    case "INDEXED":
+      return { color: "success", label: "Đã nạp (INDEXED)" };
+    case "PROCESSING":
+      return { color: "processing", label: "Đang xử lý" };
+    case "CRAWLING":
+      return { color: "warning", label: "Đang tải URL" };
+    case "FAILED":
+      return { color: "error", label: "Thất bại" };
+    default:
+      return { color: "default", label: "Chờ xử lý" };
+  }
+}
+
+function toDocumentSummary(res: IngestDocumentResponseDto): DocumentDto {
+  return {
+    id: res.documentId,
+    documentName: res.documentName,
+    linkUrl: res.linkUrl,
+    documentType: res.documentType,
+    status: res.status,
+    totalChunks: res.totalChunks,
+    totalTokens: res.totalTokens,
+    crawledAt: res.crawledAt,
+    errorMessage: res.errorMessage,
+    isActive: true,
+    createdDate: new Date().toISOString(),
+  };
+}
 
 const DOCUMENT_EXPORT_COLUMNS: ExcelColumnDef<DocumentDto>[] = [
-  { header: "Mã tài liệu", key: "id", width: 36 },
   { header: "Tên văn bản / Quy chế", key: "documentName", width: 35 },
+  { header: "Phân loại", key: "documentType", width: 22 },
   { header: "Đường dẫn URL", key: "linkUrl", width: 45 },
+  { header: "Trạng thái RAG", key: "status", width: 16 },
+  { header: "Số Chunks", key: "totalChunks", width: 12 },
+  { header: "Kích hoạt", key: "isActive", width: 12, formatter: (val) => (val ? "Có" : "Không") },
   {
     header: "Ngày tạo",
     key: "createdDate",
@@ -125,11 +212,14 @@ export function AdminDocumentsTab() {
   const [formName, setFormName] = useState("");
   const [formUrl, setFormUrl] = useState("");
   const [formDocType, setFormDocType] = useState<DocumentTypeEnum>("MARKET_RESEARCH");
+  const [formIsActive, setFormIsActive] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // File Upload State
+  // File Upload & PDF Font Audit State
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [auditingPdf, setAuditingPdf] = useState(false);
+  const [pdfAuditResult, setPdfAuditResult] = useState<PdfFontAuditResultDto | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -225,43 +315,68 @@ export function AdminDocumentsTab() {
     setSelectedDoc(null);
     setFormName("");
     setFormUrl("");
-    setFormDocType("MARKET_RESEARCH");
+    setFormDocType(defaultTab === "create" ? "GENERAL" : "MARKET_RESEARCH");
+    setFormIsActive(true);
     setSelectedFile(null);
+    setPdfAuditResult(null);
+    setAuditingPdf(false);
     setFormError(null);
     setDrawerOpen(true);
   };
 
-  // Open Edit Drawer
+  // Open Edit Drawer (LinkUrl là bất biến, chỉ sửa Tên / Phân loại / Trạng thái kích hoạt)
   const handleOpenEdit = (doc: DocumentDto) => {
     setDrawerMode("edit");
     setActiveTab("create");
     setSelectedDoc(doc);
     setFormName(doc.documentName);
     setFormUrl(doc.linkUrl);
+    setFormDocType((doc.documentType as DocumentTypeEnum) || "GENERAL");
+    setFormIsActive(doc.isActive ?? true);
+    setPdfAuditResult(null);
     setFormError(null);
     setDrawerOpen(true);
   };
 
   // File Drop / Selection Handlers
-  const handleFileChange = (file: File | null) => {
+  const handleFileChange = async (file: File | null) => {
     if (!file) return;
-    const allowedExts = [".pdf", ".docx", ".txt", ".md", ".csv"];
-    const ext = "." + file.name.split(".").pop()?.toLowerCase();
-    if (!allowedExts.includes(ext)) {
-      setFormError(`Định dạng tệp ${ext} không được hỗ trợ. Vui lòng chọn tệp: ${allowedExts.join(", ")}`);
+    const dotIndex = file.name.lastIndexOf(".");
+    const ext = dotIndex >= 0 ? file.name.slice(dotIndex).toLowerCase() : "";
+    if (!ALLOWED_UPLOAD_EXTENSIONS.includes(ext)) {
+      setFormError(`Định dạng tệp ${ext || "(không xác định)"} không được hỗ trợ. Vui lòng chọn tệp: ${ALLOWED_UPLOAD_EXTENSIONS.join(", ")}`);
       return;
     }
-    // Max 25MB
-    if (file.size > 25 * 1024 * 1024) {
-      setFormError("Dung lượng tệp vượt quá giới hạn cho phép (tối đa 25MB).");
+    if (file.size === 0) {
+      setFormError("Tệp tin không được rỗng.");
       return;
     }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setFormError("Dung lượng tệp vượt quá giới hạn cho phép (tối đa 50MB).");
+      return;
+    }
+
     setSelectedFile(file);
+    setPdfAuditResult(null);
     setFormError(null);
     if (!formName.trim()) {
-      // Tự động gán tên từ tệp
-      const baseName = file.name.replace(/\.[^/.]+$/, "");
+      const baseName = file.name.replace(/\.[^/.]+$/, "").slice(0, MAX_DOCUMENT_NAME_LENGTH);
       setFormName(baseName);
+    }
+
+    if (ext === ".pdf") {
+      try {
+        setAuditingPdf(true);
+        const audit = await verifyPdfFonts(file);
+        setPdfAuditResult(audit);
+        if (!audit.isCrossDeviceSafe) {
+          setFormError(audit.errors.join(" ") || "Tệp PDF chưa nhúng đầy đủ font Unicode chuẩn đa thiết bị.");
+        }
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : "Không thể kiểm định font chữ PDF.");
+      } finally {
+        setAuditingPdf(false);
+      }
     }
   };
 
@@ -278,6 +393,11 @@ export function AdminDocumentsTab() {
     e.preventDefault();
     const name = formName.trim();
 
+    if (name.length > MAX_DOCUMENT_NAME_LENGTH) {
+      setFormError(`Tên tài liệu không vượt quá ${MAX_DOCUMENT_NAME_LENGTH} ký tự.`);
+      return;
+    }
+
     if (drawerMode === "edit") {
       if (!name) {
         setFormError("Vui lòng nhập tên tài liệu / chính sách.");
@@ -288,13 +408,14 @@ export function AdminDocumentsTab() {
         setFormError(null);
         await updateDocument(selectedDoc!.id, {
           documentName: name,
-          linkUrl: formUrl.trim(),
+          documentType: formDocType,
+          isActive: formIsActive,
         });
         showToast("Cập nhật tài liệu thành công!");
         setDrawerOpen(false);
         fetchDocuments(true);
-      } catch (err: any) {
-        setFormError(err.message || "Cập nhật thất bại.");
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : "Cập nhật thất bại.");
       } finally {
         setSubmitting(false);
       }
@@ -303,9 +424,16 @@ export function AdminDocumentsTab() {
 
     // CREATE MODE: 3 TABS
     if (activeTab === "upload") {
-      // 1. DIRECT FILE UPLOAD -> /api/ai/documents/upload
       if (!selectedFile) {
         setFormError("Vui lòng chọn hoặc kéo thả tệp tin tài liệu để tải lên.");
+        return;
+      }
+      if (auditingPdf) {
+        setFormError("Đang kiểm định font PDF, vui lòng đợi trong giây lát.");
+        return;
+      }
+      if (pdfAuditResult && !pdfAuditResult.isCrossDeviceSafe) {
+        setFormError(pdfAuditResult.errors.join(" ") || "Tệp PDF chưa đạt chuẩn font đa thiết bị.");
         return;
       }
       try {
@@ -318,18 +446,19 @@ export function AdminDocumentsTab() {
 
         const res = await uploadDocumentFile(formData);
         showToast(
-          `Tệp "${res.documentName}" đã được tải lên và đang nạp vào bộ nhớ AI!`,
+          `Tệp "${res.documentName}" đã được tiếp nhận vào hàng đợi xử lý AI!`,
           "success"
         );
         setDrawerOpen(false);
         fetchDocuments(true);
-      } catch (err: any) {
-        setFormError(err.message || "Tải lên tài liệu thất bại.");
+        setStatusModalDoc(toDocumentSummary(res));
+        setStatusData(res);
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : "Tải lên tài liệu thất bại.");
       } finally {
         setSubmitting(false);
       }
     } else if (activeTab === "ingest") {
-      // 2. INGEST FROM URL -> /api/ai/documents/ingest
       const url = formUrl.trim();
       if (!name) {
         setFormError("Vui lòng nhập tên tài liệu.");
@@ -339,10 +468,12 @@ export function AdminDocumentsTab() {
         setFormError("Vui lòng nhập đường dẫn URL của tài liệu để cào dữ liệu.");
         return;
       }
-      try {
-        new URL(url);
-      } catch {
-        setFormError("Đường dẫn URL không hợp lệ (ví dụ: https://example.com/tai-lieu)");
+      if (url.length > MAX_LINK_URL_LENGTH) {
+        setFormError(`Đường dẫn URL không vượt quá ${MAX_LINK_URL_LENGTH} ký tự.`);
+        return;
+      }
+      if (!isSafePublicHttpUrl(url)) {
+        setFormError("Đường dẫn URL phải là HTTP/HTTPS công khai hợp lệ (không hỗ trợ localhost, IP nội bộ hoặc file://).");
         return;
       }
       try {
@@ -354,20 +485,34 @@ export function AdminDocumentsTab() {
           documentType: formDocType,
         });
         showToast(
-          `Yêu cầu nạp tài liệu "${res.documentName}" đã được tiếp nhận và đang xử lý!`,
+          `Yêu cầu nạp tài liệu "${res.documentName}" đã được đưa vào hàng đợi xử lý!`,
           "success"
         );
         setDrawerOpen(false);
         fetchDocuments(true);
-      } catch (err: any) {
-        setFormError(err.message || "Nạp tài liệu từ URL thất bại.");
+        setStatusModalDoc(toDocumentSummary(res));
+        setStatusData(res);
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : "Nạp tài liệu từ URL thất bại.");
       } finally {
         setSubmitting(false);
       }
     } else {
-      // 3. MANUAL CREATE -> /api/documents
+      const url = formUrl.trim();
       if (!name) {
         setFormError("Vui lòng nhập tên tài liệu.");
+        return;
+      }
+      if (!url) {
+        setFormError("Vui lòng nhập đường dẫn URL của tài liệu.");
+        return;
+      }
+      if (url.length > MAX_LINK_URL_LENGTH) {
+        setFormError(`Đường dẫn URL không vượt quá ${MAX_LINK_URL_LENGTH} ký tự.`);
+        return;
+      }
+      if (!isSafePublicHttpUrl(url)) {
+        setFormError("Đường dẫn URL phải là HTTP/HTTPS công khai hợp lệ.");
         return;
       }
       try {
@@ -375,18 +520,60 @@ export function AdminDocumentsTab() {
         setFormError(null);
         await createDocument({
           documentName: name,
-          linkUrl: formUrl.trim(),
+          linkUrl: url,
+          documentType: formDocType,
         });
         showToast("Tạo tài liệu điều khoản thành công!");
         setDrawerOpen(false);
         fetchDocuments(true);
-      } catch (err: any) {
-        setFormError(err.message || "Tạo tài liệu thất bại.");
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : "Tạo tài liệu thất bại.");
       } finally {
         setSubmitting(false);
       }
     }
   };
+
+  const currentIngestStatus = statusData?.status;
+
+  // Auto-poll tiến độ RAG khi Status Modal đang mở ở trạng thái PENDING / CRAWLING / PROCESSING
+  useEffect(() => {
+    if (!statusModalDoc || !currentIngestStatus) return;
+    const normalized = normalizeStatusString(currentIngestStatus);
+    if (normalized !== "PENDING" && normalized !== "CRAWLING" && normalized !== "PROCESSING") {
+      return;
+    }
+
+    let cancelled = false;
+    const deadline = Date.now() + INGEST_POLL_TIMEOUT_MS;
+
+    const timer = window.setInterval(async () => {
+      if (cancelled || Date.now() > deadline) {
+        window.clearInterval(timer);
+        return;
+      }
+      try {
+        const latest = await getDocumentIngestStatus(statusModalDoc.id);
+        if (cancelled) return;
+        setStatusData(latest);
+        const nextStatus = normalizeStatusString(latest.status);
+        if (nextStatus === "INDEXED" || nextStatus === "FAILED") {
+          window.clearInterval(timer);
+          fetchDocuments(true);
+          if (nextStatus === "INDEXED") {
+            showToast(`Đã nạp xong "${latest.documentName}" (${latest.totalChunks} chunks).`);
+          }
+        }
+      } catch {
+        // Bỏ qua lỗi poll tạm thời, giữ modal mở để người dùng tự đóng hoặc thử lại
+      }
+    }, INGEST_POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [statusModalDoc, currentIngestStatus, fetchDocuments]);
 
   // View Status Modal Handler
   const handleOpenStatus = async (doc: DocumentDto) => {
@@ -396,38 +583,40 @@ export function AdminDocumentsTab() {
     try {
       const data = await getDocumentIngestStatus(doc.id);
       setStatusData(data);
-    } catch (err: any) {
+    } catch (err) {
       console.error("Lỗi lấy trạng thái:", err);
-      // Fallback display if not yet indexed in RAG
       setStatusData({
         documentId: doc.id,
         documentName: doc.documentName,
         linkUrl: doc.linkUrl,
-        documentType: "GENERAL",
-        status: "PENDING",
-        totalChunks: 0,
-        totalTokens: 0,
-        errorMessage: err.message,
+        documentType: doc.documentType || "GENERAL",
+        status: doc.status || "PENDING",
+        totalChunks: doc.totalChunks || 0,
+        totalTokens: doc.totalTokens || 0,
+        crawledAt: doc.crawledAt,
+        errorMessage: err instanceof Error ? err.message : "Không thể lấy trạng thái.",
       });
     } finally {
       setLoadingStatus(false);
     }
   };
 
-  // Re-ingest from Status Modal
+  // Re-ingest from Status Modal (POST /api/Documents/ai/{id}/reingest)
   const handleReingest = async () => {
-    if (!statusModalDoc || !statusModalDoc.linkUrl) return;
+    if (!statusModalDoc) return;
+    const sourceUrl = statusData?.linkUrl ?? statusModalDoc.linkUrl;
+    if (!sourceUrl || sourceUrl.startsWith("uploaded://")) {
+      showToast("Tài liệu tải lên từ máy cần upload lại file mới.", "error");
+      return;
+    }
     try {
       setReingesting(true);
-      const res = await ingestDocumentFromUrl({
-        documentName: statusModalDoc.documentName,
-        linkUrl: statusModalDoc.linkUrl,
-        documentType: "GENERAL",
-      });
-      showToast("Đã gửi yêu cầu nạp lại dữ liệu cho AI!");
+      const res = await reingestDocument(statusModalDoc.id);
+      showToast("Đã đưa yêu cầu nạp lại dữ liệu vào hàng đợi xử lý!");
       setStatusData(res);
-    } catch (err: any) {
-      showToast(err.message || "Thử lại thất bại.", "error");
+      fetchDocuments(true);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Nạp lại dữ liệu thất bại.", "error");
     } finally {
       setReingesting(false);
     }
@@ -460,11 +649,65 @@ export function AdminDocumentsTab() {
 
   const tableColumns: ColumnsType<DocumentDto> = [
     { title: "STT", key: "index", width: 64, align: "center", render: (_value, _doc, index) => (currentPage - 1) * pageSize + index + 1 },
-    { title: <AdminSortButton label="Tên tài liệu / Văn bản" active={sortKey === "name"} direction={sortDirection} onClick={() => changeSort("name")} />, key: "document", width: 280, render: (_, doc) => <div className="flex items-start gap-3"><span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100">{getFileIcon(doc.linkUrl || doc.documentName)}</span><div className="min-w-0"><strong className="block truncate text-xs text-[var(--admin-ink)]">{doc.documentName}</strong><span className="block truncate font-mono text-[11px] text-slate-500">{doc.id}</span></div></div> },
+    {
+      title: <AdminSortButton label="Tên tài liệu / Văn bản" active={sortKey === "name"} direction={sortDirection} onClick={() => changeSort("name")} />,
+      key: "document",
+      width: 300,
+      render: (_, doc) => {
+        const typeLabel = DOCUMENT_TYPES.find((t) => t.value === doc.documentType)?.label ?? String(doc.documentType || "GENERAL");
+        return (
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100">{getFileIcon(doc.linkUrl || doc.documentName)}</span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <strong className="block truncate text-xs text-[var(--admin-ink)]">{doc.documentName}</strong>
+                {doc.isActive === false && <AntTag color="default">Đã tắt</AntTag>}
+              </div>
+              <span className="block truncate text-[11px] text-slate-500">{typeLabel}</span>
+            </div>
+          </div>
+        );
+      },
+    },
     { title: "Đường dẫn / Tệp nguồn", dataIndex: "linkUrl", key: "source", width: 240, ellipsis: true, render: (value) => value ? <span className="font-mono text-xs text-blue-700">{value}</span> : "—" },
-    { title: "Học dữ liệu", key: "ingest", width: 135, render: (_, doc) => <AntTag className="cursor-pointer" color="processing" onClick={() => handleOpenStatus(doc)}>Kiểm tra</AntTag> },
+    {
+      title: "Trạng thái AI RAG",
+      key: "ingest",
+      width: 175,
+      render: (_, doc) => {
+        const badge = getStatusBadgeProps(doc.status);
+        return (
+          <div className="flex items-center gap-1.5">
+            <AntTag className="cursor-pointer m-0" color={badge.color} onClick={() => handleOpenStatus(doc)}>
+              {badge.label}
+            </AntTag>
+            {typeof doc.totalChunks === "number" && doc.totalChunks > 0 && (
+              <span className="font-mono text-[11px] text-slate-500">{doc.totalChunks}c</span>
+            )}
+          </div>
+        );
+      },
+    },
     { title: <AdminSortButton label="Ngày tạo" active={sortKey === "date"} direction={sortDirection} onClick={() => changeSort("date")} />, dataIndex: "createdDate", key: "createdDate", width: 170, render: (value) => value ? new Date(value).toLocaleString("vi-VN") : "—" },
-    { title: "Thao tác", key: "actions", width: 168, fixed: "right", align: "right", render: (_, doc) => <div className="flex justify-end gap-1"><AdminIconButton label="Xem tiến độ nạp AI" icon={Cpu} onClick={() => handleOpenStatus(doc)} />{doc.linkUrl?.startsWith("http") ? <AdminIconButton label="Mở liên kết" icon={ExternalLink} onClick={() => window.open(doc.linkUrl, "_blank", "noopener,noreferrer")} /> : null}<AdminIconButton label="Chỉnh sửa tài liệu" icon={Edit3} onClick={() => handleOpenEdit(doc)} /><AdminIconButton label="Xóa tài liệu" icon={Trash2} danger onClick={() => setDeleteModalDoc(doc)} /></div> },
+    {
+      title: "Thao tác",
+      key: "actions",
+      width: 176,
+      fixed: "right",
+      align: "right",
+      render: (_, doc) => {
+        const normalizedStatus = normalizeStatusString(doc.status);
+        const isBusy = normalizedStatus === "CRAWLING" || normalizedStatus === "PROCESSING";
+        return (
+          <div className="flex justify-end gap-1">
+            <AdminIconButton label="Xem tiến độ nạp AI" icon={Cpu} onClick={() => handleOpenStatus(doc)} />
+            {doc.linkUrl?.startsWith("http") ? <AdminIconButton label="Mở liên kết" icon={ExternalLink} onClick={() => window.open(doc.linkUrl, "_blank", "noopener,noreferrer")} /> : null}
+            <AdminIconButton label="Chỉnh sửa tài liệu" icon={Edit3} onClick={() => handleOpenEdit(doc)} />
+            <AdminIconButton label={isBusy ? "Đang xử lý nền, chưa thể xóa" : "Xóa vĩnh viễn tài liệu"} icon={Trash2} danger disabled={isBusy} onClick={() => setDeleteModalDoc(doc)} />
+          </div>
+        );
+      },
+    },
   ];
 
   return (
@@ -907,11 +1150,11 @@ export function AdminDocumentsTab() {
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".pdf,.docx,.doc,.txt,.md,.csv"
+                    accept=".pdf,.docx,.txt,.md,.html,.htm,.csv"
                     className="hidden"
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
-                        handleFileChange(e.target.files[0]);
+                        void handleFileChange(e.target.files[0]);
                       }
                     }}
                   />
@@ -927,6 +1170,18 @@ export function AdminDocumentsTab() {
                       <div className="text-[11px] text-slate-500 font-mono">
                         {(selectedFile.size / 1024).toFixed(1)} KB · Nhấn để đổi tệp khác
                       </div>
+                      {auditingPdf && (
+                        <div className="inline-flex items-center gap-1.5 text-[11px] text-blue-700 font-medium">
+                          <Loader2 size={12} className="animate-spin" />
+                          <span>Đang kiểm định Font chữ PDF đa thiết bị...</span>
+                        </div>
+                      )}
+                      {pdfAuditResult && pdfAuditResult.isCrossDeviceSafe && (
+                        <div className="inline-flex items-center gap-1.5 text-[11px] text-emerald-700 font-semibold">
+                          <CheckCircle2 size={12} />
+                          <span>PDF đạt chuẩn Unicode ({pdfAuditResult.totalPages} trang, {pdfAuditResult.embeddedFontsCount}/{pdfAuditResult.totalFonts} font nhúng)</span>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="flex flex-col items-center gap-2">
@@ -937,7 +1192,7 @@ export function AdminDocumentsTab() {
                         Kéo thả tệp tin vào đây hoặc nhấn để chọn
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        Hỗ trợ: PDF, Word (.docx), Markdown (.md), Text (.txt), CSV (Tối đa 25MB)
+                        Hỗ trợ: PDF, Word (.docx), HTML, Markdown (.md), Text (.txt), CSV (Tối đa 50MB)
                       </div>
                     </div>
                   )}
@@ -1033,6 +1288,7 @@ export function AdminDocumentsTab() {
                 <FormField label="Tên tài liệu / Văn bản" required>
                   <input
                     type="text"
+                    maxLength={MAX_DOCUMENT_NAME_LENGTH}
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
                     placeholder="VD: Quy chế hoạt động Sàn giao dịch SIM số đẹp TrustSim"
@@ -1043,19 +1299,56 @@ export function AdminDocumentsTab() {
 
                 <FormField
                   label="Đường dẫn liên kết (URL)"
-                  hint="Đường dẫn đến file tài liệu, PDF trực tuyến hoặc trang điều khoản chính sách."
+                  required={drawerMode === "create"}
+                  hint={
+                    drawerMode === "edit"
+                      ? "Đường dẫn nguồn cố định sau khi tạo, không thể chỉnh sửa."
+                      : "Đường dẫn HTTP/HTTPS công khai đến file tài liệu, PDF trực tuyến hoặc trang chính sách."
+                  }
                 >
                   <input
                     type="url"
+                    maxLength={MAX_LINK_URL_LENGTH}
                     value={formUrl}
+                    disabled={drawerMode === "edit"}
+                    readOnly={drawerMode === "edit"}
                     onChange={(e) => setFormUrl(e.target.value)}
-                    placeholder="https://trustsim.vn/terms hoặc https://drive.google.com/..."
-                    className="w-full text-xs p-2.5 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#001743] font-mono"
+                    placeholder="https://trustsim.vn/terms hoặc https://docs.google.com/..."
+                    className={`w-full text-xs p-2.5 border border-slate-200 rounded-lg focus:outline-none font-mono ${drawerMode === "edit" ? "bg-slate-100 text-slate-500 cursor-not-allowed" : "bg-white focus:border-[#001743]"}`}
                   />
                 </FormField>
 
-                {formUrl && (
-                  <div className="mt-2 p-3 bg-slate-50 border border-slate-200/80 rounded-lg text-xs">
+                <div className="mt-3">
+                  <FormField label="Phân loại tri thức AI" required>
+                    <select
+                      value={formDocType}
+                      onChange={(e) => setFormDocType(e.target.value as DocumentTypeEnum)}
+                      className="w-full text-xs p-2.5 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#001743]"
+                    >
+                      {DOCUMENT_TYPES.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </FormField>
+                </div>
+
+                {drawerMode === "edit" && (
+                  <div className="mt-3 pt-3 border-t border-slate-100">
+                    <Checkbox checked={formIsActive} onChange={(e) => setFormIsActive(e.target.checked)}>
+                      <span className="text-xs font-semibold text-[#001743]">
+                        Kích hoạt hiển thị &amp; phục vụ AI RAG
+                      </span>
+                    </Checkbox>
+                    <p className="text-[11px] text-slate-500 mt-1 ml-6">
+                      Tắt lựa chọn này để tạm ngừng dùng tài liệu trong AI và ẩn khỏi danh sách công khai mà không cần xóa cứng.
+                    </p>
+                  </div>
+                )}
+
+                {formUrl && formUrl.startsWith("http") && (
+                  <div className="mt-3 p-3 bg-slate-50 border border-slate-200/80 rounded-lg text-xs">
                     <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
                       Xem trước liên kết:
                     </div>
@@ -1228,25 +1521,38 @@ export function AdminDocumentsTab() {
                 )}
 
                 {/* Actions */}
-                <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-                  {statusModalDoc.linkUrl && statusModalDoc.linkUrl.startsWith("http") && (
+                <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-100">
+                  <div className="text-[11px] text-slate-500">
+                    {(statusData.linkUrl || statusModalDoc.linkUrl)?.startsWith("uploaded://") && (
+                      <span>Tệp tải lên từ máy không lưu file gốc — vui lòng upload lại file mới nếu cần cập nhật.</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {!(statusData.linkUrl || statusModalDoc.linkUrl)?.startsWith("uploaded://") &&
+                      (statusData.linkUrl || statusModalDoc.linkUrl)?.startsWith("http") && (
+                        <button
+                          type="button"
+                          onClick={handleReingest}
+                          disabled={
+                            reingesting ||
+                            normalizeStatusString(statusData.status) === "PENDING" ||
+                            normalizeStatusString(statusData.status) === "CRAWLING" ||
+                            normalizeStatusString(statusData.status) === "PROCESSING"
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                        >
+                          <RotateCw size={13} className={reingesting ? "animate-spin" : ""} />
+                          <span>{reingesting ? "Đang gửi..." : "Nạp lại dữ liệu cho AI"}</span>
+                        </button>
+                      )}
                     <button
                       type="button"
-                      onClick={handleReingest}
-                      disabled={reingesting}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                      onClick={() => setStatusModalDoc(null)}
+                      className="px-3.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-colors"
                     >
-                      <RotateCw size={13} className={reingesting ? "animate-spin" : ""} />
-                      <span>{reingesting ? "Đang nạp lại..." : "Nạp lại dữ liệu cho AI"}</span>
+                      Đóng
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setStatusModalDoc(null)}
-                    className="px-3.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-colors"
-                  >
-                    Đóng
-                  </button>
+                  </div>
                 </div>
               </div>
             ) : null}
@@ -1265,11 +1571,15 @@ export function AdminDocumentsTab() {
               <h3 className="text-sm font-bold text-[#001743]">Xác nhận xóa tài liệu</h3>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed mb-4">
-              Bạn có chắc chắn muốn xóa văn bản{" "}
+              Bạn có chắc chắn muốn xóa vĩnh viễn văn bản{" "}
               <strong className="text-[#001743] font-medium">
                 &ldquo;{deleteModalDoc.documentName}&rdquo;
               </strong>{" "}
-              khỏi hệ thống? Thao tác này sẽ thực hiện xóa mềm tài liệu.
+              khỏi hệ thống? Thao tác này sẽ{" "}
+              <span className="font-semibold text-rose-600">
+                xóa cứng tài liệu và toàn bộ vector chunks RAG liên quan
+              </span>
+              , không thể hoàn tác. Nếu chỉ muốn tạm ngừng dùng, hãy tắt trạng thái Kích hoạt ở màn Chỉnh sửa.
             </p>
             <div className="flex justify-end gap-2">
               <button

@@ -1,4 +1,5 @@
 import { apiClient, apiFetch } from "./apiClient";
+import type { ApiResponse } from "@/types/auth";
 import type {
   WalletDto,
   WalletTransactionDto,
@@ -8,6 +9,9 @@ import type {
   AdminWalletDetailDto,
   WalletTransactionFilter,
   AdminWalletFilter,
+  AdminWalletListFilter,
+  AdminLockWalletPayload,
+  AdminFinancialOverviewDto,
   LedgerJournalDto,
   LedgerJournalFilter,
   LedgerIntegrityReportDto,
@@ -144,7 +148,7 @@ export const walletService = {
 
   /** [Admin] Danh sách ví người dùng + số dư */
   async adminGetWallets(
-    filter: AdminWalletFilter = {}
+    filter: AdminWalletListFilter = {}
   ): Promise<PagedResult<AdminWalletDetailDto>> {
     const res = await apiFetch<PagedResult<AdminWalletDetailDto>>(
       withQuery("/Wallets/admin", {
@@ -195,6 +199,15 @@ export const walletService = {
     throw new Error(res.message || "Không thể tải danh sách yêu cầu rút tiền");
   },
 
+  /** [Admin] Báo cáo tổng quan tài chính toàn sàn (bao gồm totalAdminAdjustment) */
+  async adminGetFinancialOverview(): Promise<AdminFinancialOverviewDto> {
+    const res = await apiFetch<AdminFinancialOverviewDto>(
+      "/Wallets/admin/financial/overview"
+    );
+    if (res.data) return res.data;
+    throw new Error(res.message || "Không thể tải báo cáo tổng quan tài chính");
+  },
+
   /** [Admin] Lịch sử doanh thu sàn với phân trang đã được backend tính đúng. */
   async adminGetRevenueHistory(
     filter: AdminRevenueHistoryFilter = {}
@@ -210,29 +223,46 @@ export const walletService = {
     throw new Error(res.message || "Không thể tải lịch sử doanh thu sàn");
   },
 
-  /** [Admin] Đóng băng hoặc mở đóng băng ví */
+  /** [Admin] Đóng băng hoặc mở đóng băng ví (chỉ dùng cho ACTIVE <-> FROZEN) */
   async adminFreezeWallet(
     walletId: string,
     freeze: boolean
-  ): Promise<boolean> {
-    const res = await apiFetch<boolean>(
-      `/Wallets/admin/${walletId}/freeze?freeze=${freeze}`,
-      { method: "PATCH" }
-    );
-    return res.success;
+  ): Promise<ApiResponse<boolean>> {
+    return apiFetch<boolean>(`/Wallets/admin/${walletId}/freeze`, {
+      method: "PATCH",
+      body: JSON.stringify({ freeze }),
+    });
   },
 
-  /** [Admin] Điều chỉnh số dư ví thủ công */
+  /** [Admin] Khóa toàn phần (LOCKED) hoặc mở khóa ví có kiểm tra đối soát sổ cái */
+  async adminLockOrUnlockWallet(
+    walletId: string,
+    payload: AdminLockWalletPayload
+  ): Promise<ApiResponse<boolean>> {
+    return apiFetch<boolean>(`/Wallets/admin/${walletId}/lock`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        lock: payload.lock,
+        reason: payload.reason.trim(),
+        alsoLockUserAccount: payload.lock ? (payload.alsoLockUserAccount ?? false) : false,
+        alsoUnlockUserAccount: !payload.lock ? (payload.alsoUnlockUserAccount ?? true) : true,
+      }),
+    });
+  },
+
+  /** [Admin] Điều chỉnh số dư ví thủ công (ghi nhận TK 5010 ADMIN_ADJUSTMENT) */
   async adminAdjustBalance(
     walletId: string,
     amount: number,
     reason: string
-  ): Promise<boolean> {
-    const res = await apiFetch<boolean>(
-      `/Wallets/admin/${walletId}/adjust-balance?amount=${amount}&reason=${encodeURIComponent(reason)}`,
-      { method: "POST" }
-    );
-    return res.success;
+  ): Promise<ApiResponse<boolean>> {
+    return apiFetch<boolean>(`/Wallets/admin/${walletId}/adjust-balance`, {
+      method: "POST",
+      body: JSON.stringify({
+        amount,
+        reason: reason.trim(),
+      }),
+    });
   },
 
   // ─── Admin Ledger (Sổ cái kế toán ghi kép) ───────────────────────────────

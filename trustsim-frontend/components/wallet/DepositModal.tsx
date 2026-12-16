@@ -22,6 +22,7 @@ import {
   WALLET_PRIMARY_BTN_STYLE,
   formatDateTimeVi,
   formatVnd,
+  getWalletStatusMeta,
   numberToVietnameseWords,
 } from "./walletFormatters";
 
@@ -31,6 +32,7 @@ export interface DepositModalProps {
   onSuccess?: () => void;
   initialAmount?: number;
   availableBalance?: number;
+  walletStatus?: string;
 }
 
 const DEPOSIT_PRESETS = [
@@ -60,6 +62,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   onSuccess,
   initialAmount = 500_000,
   availableBalance,
+  walletStatus,
 }) => {
   if (!isOpen || typeof document === "undefined") {
     return null;
@@ -71,6 +74,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       onSuccess={onSuccess}
       initialAmount={initialAmount}
       availableBalance={availableBalance}
+      walletStatus={walletStatus}
     />,
     document.body
   );
@@ -81,6 +85,7 @@ interface DepositModalContentProps {
   onSuccess?: () => void;
   initialAmount: number;
   availableBalance?: number;
+  walletStatus?: string;
 }
 
 function DepositModalContent({
@@ -88,6 +93,7 @@ function DepositModalContent({
   onSuccess,
   initialAmount,
   availableBalance,
+  walletStatus: initialWalletStatus,
 }: DepositModalContentProps) {
   const startAmount = initialAmount > 0 ? initialAmount : 500_000;
 
@@ -97,6 +103,9 @@ function DepositModalContent({
   );
   const [walletBalance, setWalletBalance] = useState<number | null>(
     availableBalance ?? null
+  );
+  const [walletStatus, setWalletStatus] = useState<string>(
+    initialWalletStatus || "ACTIVE"
   );
   const [loading, setLoading] = useState<boolean>(false);
   const [depositData, setDepositData] = useState<DepositResponseDto | null>(null);
@@ -123,22 +132,26 @@ function DepositModalContent({
     idempotencyKeyRef.current = `DEP-${Date.now()}-${Math.random().toString(36).substring(2, 10)}`;
   }, []);
 
-  // Load current wallet balance if caller didn't pass it
+  // Load current wallet balance & status if caller didn't pass both
   useEffect(() => {
-    if (availableBalance !== undefined) return;
+    if (availableBalance !== undefined && initialWalletStatus !== undefined) return;
     let active = true;
     walletService
       .getMyWallet({ includeDemoDeposits: false })
       .then((w) => {
-        if (active && typeof w.availableBalance === "number") {
+        if (!active) return;
+        if (availableBalance === undefined && typeof w.availableBalance === "number") {
           setWalletBalance(w.availableBalance);
+        }
+        if (initialWalletStatus === undefined && w.walletStatus) {
+          setWalletStatus(w.walletStatus);
         }
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [availableBalance]);
+  }, [availableBalance, initialWalletStatus]);
 
   // Body scroll lock & Escape key
   useEffect(() => {
@@ -377,6 +390,8 @@ function DepositModalContent({
   };
 
   const isValidAmount = amount >= 10_000 && amount <= 500_000_000;
+  const walletStatusMeta = getWalletStatusMeta(walletStatus);
+  const isDepositBlocked = !walletStatusMeta.canDeposit;
   const headerTitle =
     currentStep === 3
       ? "Biên lai nạp tiền điện tử"
@@ -485,6 +500,12 @@ function DepositModalContent({
         <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
           {currentStep === 1 && (
             <div className="space-y-5">
+              {isDepositBlocked && walletStatusMeta.bannerText && (
+                <div className={`flex items-start gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium ${walletStatusMeta.bannerCls}`}>
+                  <AlertCircle size={15} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{walletStatusMeta.bannerText}</span>
+                </div>
+              )}
               {/* Destination Account Card (Style A Navy) */}
               <div
                 style={WALLET_NAVY_CARD_STYLE}
@@ -605,12 +626,12 @@ function DepositModalContent({
                 <button
                   type="button"
                   onClick={handleCreateDeposit}
-                  disabled={loading || !isValidAmount}
+                  disabled={loading || !isValidAmount || isDepositBlocked}
                   style={
-                    loading || !isValidAmount ? undefined : WALLET_PRIMARY_BTN_STYLE
+                    loading || !isValidAmount || isDepositBlocked ? undefined : WALLET_PRIMARY_BTN_STYLE
                   }
                   className={`flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition-all disabled:cursor-not-allowed disabled:bg-[#E5E8F0] disabled:text-[#8B95A8] ${WALLET_FOCUS_RING} ${
-                    loading || !isValidAmount
+                    loading || !isValidAmount || isDepositBlocked
                       ? ""
                       : "text-white hover:-translate-y-px"
                   }`}
@@ -631,7 +652,7 @@ function DepositModalContent({
                   )}
                 </button>
 
-                {DEMO_DEPOSIT_ENABLED && (
+                {DEMO_DEPOSIT_ENABLED && !isDepositBlocked && (
                   <button
                     type="button"
                     onClick={handleDemoDeposit}

@@ -5,9 +5,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { authService } from "@/services/authService";
+import { isAdminRole, isStaffRole } from "@/services/adminRbac";
 import { walletService } from "@/services/walletService";
 import { AuthResponseDto } from "@/types/auth";
 import { DepositModal } from "@/components/wallet/DepositModal";
+import { getWalletStatusMeta } from "@/components/wallet/walletFormatters";
 import type { WalletDto } from "@/types/wallet";
 import {
   getMyNotifications,
@@ -150,11 +152,12 @@ export const Navbar: React.FC<NavbarProps> = () => {
       authService.getProfile().then((prof) => {
         if (prof) {
           const cur = authService.getUser();
-          if (cur && (cur.avatarImg !== prof.avatarImg || cur.fullName !== prof.fullName)) {
+          if (cur && (cur.avatarImg !== prof.avatarImg || cur.fullName !== prof.fullName || cur.role !== prof.role)) {
             const updated = {
               ...cur,
               avatarImg: prof.avatarImg || cur.avatarImg,
               fullName: prof.fullName || cur.fullName,
+              role: prof.role || cur.role,
             };
             authService.saveSession(updated);
             setUser(updated);
@@ -184,7 +187,8 @@ export const Navbar: React.FC<NavbarProps> = () => {
     };
   }, []);
 
-  const isAdmin = user?.role?.toUpperCase() === "ADMIN";
+  const isAdmin = isAdminRole(user?.role);
+  const isStaff = isStaffRole(user?.role);
 
   return (
     <>
@@ -601,6 +605,16 @@ export const Navbar: React.FC<NavbarProps> = () => {
               <span className="text-[10px] font-bold bg-white/20 px-2 py-0.5 rounded">QUẢN TRỊ VIÊN</span>
             </Link>
           )}
+          {isStaff && (
+            <Link
+              href="/staff"
+              onClick={() => setMobileOpen(false)}
+              className="p-3.5 rounded-xl bg-indigo-900 text-white font-bold text-sm flex items-center justify-between shadow-xs"
+            >
+              <span>Cổng Nhân Viên Vận Hành</span>
+              <span className="text-[10px] font-bold bg-white/20 px-2 py-0.5 rounded">NHÂN VIÊN</span>
+            </Link>
+          )}
 
           <div className="h-px bg-slate-100 my-2" />
 
@@ -986,6 +1000,8 @@ export function NotificationDropdown() {
    SUBCOMPONENT: User Menu Dropdown (Menu tài khoản sang trọng)
 ═══════════════════════════════════════════════════════════════ */
 export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isAdmin: boolean }) {
+  const isStaff = isStaffRole(user?.role);
+  const isPrivileged = isAdmin || isStaff;
   const [open, setOpen] = useState(false);
   const [wallet, setWallet] = useState<WalletDto | null>(null);
   const [depositModalOpen, setDepositModalOpen] = useState(false);
@@ -1022,11 +1038,14 @@ export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isA
   };
 
   const availableBalance = wallet?.availableBalance ?? 0;
+  const walletStatusMeta = getWalletStatusMeta(wallet?.walletStatus);
 
   return (
     <>
       <DepositModal
         isOpen={depositModalOpen}
+        availableBalance={availableBalance}
+        walletStatus={wallet?.walletStatus}
         onClose={() => setDepositModalOpen(false)}
         onSuccess={() => {
           fetchWallet();
@@ -1061,7 +1080,7 @@ export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isA
               width: 30,
               height: 30,
               borderRadius: "50%",
-              background: isAdmin ? "#001743" : "#E4011E",
+              background: isPrivileged ? "#001743" : "#E4011E",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -1112,7 +1131,7 @@ export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isA
                   width: 38,
                   height: 38,
                   borderRadius: "50%",
-                  background: isAdmin ? "#001743" : "#E4011E",
+                  background: isPrivileged ? "#001743" : "#E4011E",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -1145,6 +1164,10 @@ export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isA
                   <span style={{ fontSize: 9, background: "#001743", color: "#FFFFFF", padding: "1px 5px", borderRadius: 3, fontWeight: 800, marginTop: 3, display: "inline-block" }}>
                     QUẢN TRỊ VIÊN HỆ THỐNG
                   </span>
+                ) : isStaff ? (
+                  <span style={{ fontSize: 9, background: "#3730A3", color: "#FFFFFF", padding: "1px 5px", borderRadius: 3, fontWeight: 800, marginTop: 3, display: "inline-block" }}>
+                    NHÂN VIÊN VẬN HÀNH
+                  </span>
                 ) : (
                   <span style={{ fontSize: 9, background: "#EFF6FF", color: "#2563EB", padding: "1px 5px", borderRadius: 3, fontWeight: 700, marginTop: 3, display: "inline-block" }}>
                     THÀNH VIÊN ĐỊNH DANH
@@ -1154,16 +1177,34 @@ export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isA
             </div>
 
             {/* Quick Wallet Summary Card inside Dropdown */}
-            <div style={{ padding: "10px 14px", margin: "6px 8px", background: "#F8F9FA", borderRadius: 6, border: "1px solid #F3F4F6", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <div style={{ fontSize: 10, color: "#6B7280", fontWeight: 700, textTransform: "uppercase" }}>Số dư ví</div>
+            <div style={{ padding: "10px 14px", margin: "6px 8px", background: "#F8F9FA", borderRadius: 6, border: "1px solid #F3F4F6", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 10, color: "#6B7280", fontWeight: 700, textTransform: "uppercase", display: "flex", alignItems: "center", gap: 4 }}>
+                  <span>Số dư ví</span>
+                  {walletStatusMeta.status !== "ACTIVE" && (
+                    <span
+                      style={{
+                        fontSize: 9,
+                        padding: "1px 5px",
+                        borderRadius: 4,
+                        background: walletStatusMeta.status === "LOCKED" ? "#FEE2E2" : "#FEF3C7",
+                        color: walletStatusMeta.status === "LOCKED" ? "#B91C1C" : "#92400E",
+                      }}
+                    >
+                      {walletStatusMeta.shortLabel}
+                    </span>
+                  )}
+                </div>
                 <div style={{ fontSize: 14, fontWeight: 900, color: "#E4011E", fontVariantNumeric: "tabular-nums" }}>
                   {availableBalance.toLocaleString("vi-VN")} ₫
                 </div>
               </div>
               <button
                 type="button"
+                disabled={!walletStatusMeta.canDeposit}
+                title={!walletStatusMeta.canDeposit ? walletStatusMeta.bannerText || undefined : undefined}
                 onClick={() => {
+                  if (!walletStatusMeta.canDeposit) return;
                   setOpen(false);
                   setDepositModalOpen(true);
                 }}
@@ -1171,11 +1212,13 @@ export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isA
                   fontSize: 11,
                   fontWeight: 700,
                   color: "#FFFFFF",
-                  background: "#001743",
+                  background: walletStatusMeta.canDeposit ? "#001743" : "#94A3B8",
                   padding: "4px 9px",
                   borderRadius: 4,
                   border: "none",
-                  cursor: "pointer",
+                  cursor: walletStatusMeta.canDeposit ? "pointer" : "not-allowed",
+                  opacity: walletStatusMeta.canDeposit ? 1 : 0.7,
+                  flexShrink: 0,
                 }}
               >
                 + Nạp tiền
@@ -1193,6 +1236,7 @@ export function UserMenuDropdown({ user, isAdmin }: { user: AuthResponseDto; isA
               { icon: <Icons.FileText />, label: "Hợp đồng điện tử", href: "/profile?tab=contracts" },
               { icon: <Icons.Settings />, label: "Cài đặt & Bảo mật", href: "/profile?tab=settings" },
               ...(isAdmin ? [{ icon: <Icons.Shield />, label: "Bảng Điều Khiển Quản Trị", href: "/admin" }] : []),
+              ...(isStaff || isAdmin ? [{ icon: <Icons.Shield />, label: "Cổng Nhân Viên Vận Hành", href: "/staff" }] : []),
             ].map((item) => (
               <Link
                 key={item.href}

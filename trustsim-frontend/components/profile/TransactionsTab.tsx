@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { FileText } from "lucide-react";
+import { AlertTriangle, FileText } from "lucide-react";
 import { walletService } from "@/services/walletService";
 import { UnifiedWalletTransactionDto } from "@/types/wallet";
 import { SortOrder, WalletTransactionSortBy } from "@/types/common";
 import { ToastMessage } from "@/components/ui/Toast";
+import { getWalletStatusMeta } from "@/components/wallet/walletFormatters";
 import { ProfileIcons as Icons } from "./ProfileIcons";
 
 interface TransactionsTabProps {
+  walletStatus?: string;
   onOpenDeposit: () => void;
   onOpenWithdraw: () => void;
   addToast: (t: Omit<ToastMessage, "id">) => void;
@@ -15,11 +17,13 @@ interface TransactionsTabProps {
 }
 
 export default function TransactionsTab({
+  walletStatus,
   onOpenDeposit,
   onOpenWithdraw,
   addToast,
   refreshTrigger,
 }: TransactionsTabProps) {
+  const walletStatusMeta = getWalletStatusMeta(walletStatus);
   const [transactions, setTransactions] = useState<UnifiedWalletTransactionDto[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [pageIndex, setPageIndex] = useState<number>(1);
@@ -126,22 +130,33 @@ export default function TransactionsTab({
         <div className="flex items-center gap-2">
           <button
             type="button"
+            disabled={!walletStatusMeta.canDeposit}
             onClick={onOpenDeposit}
-            className="rounded-full bg-[#001743] hover:bg-[#0A2558] text-white px-3.5 py-1 text-xs font-bold inline-flex items-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer"
+            title={!walletStatusMeta.canDeposit ? walletStatusMeta.bannerText || undefined : undefined}
+            className="rounded-full bg-[#001743] hover:bg-[#0A2558] text-white px-3.5 py-1 text-xs font-bold inline-flex items-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Icons.Plus size={12} />
             <span>Nạp tiền</span>
           </button>
           <button
             type="button"
+            disabled={!walletStatusMeta.canWithdraw}
             onClick={onOpenWithdraw}
-            className="rounded-full bg-white hover:bg-slate-50 text-[#001743] border border-slate-200 px-3 py-1 text-xs font-bold inline-flex items-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer"
+            title={!walletStatusMeta.canWithdraw ? walletStatusMeta.bannerText || undefined : undefined}
+            className="rounded-full bg-white hover:bg-slate-50 text-[#001743] border border-slate-200 px-3 py-1 text-xs font-bold inline-flex items-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Icons.ArrowUpRight size={12} />
             <span>Rút tiền</span>
           </button>
         </div>
       </div>
+
+      {walletStatusMeta.bannerText && (
+        <div className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${walletStatusMeta.bannerCls}`}>
+          <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+          <span>{walletStatusMeta.bannerText}</span>
+        </div>
+      )}
 
       {/* ── 2. Filters & Search Box (Compact) ── */}
       <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 shadow-2xs space-y-2">

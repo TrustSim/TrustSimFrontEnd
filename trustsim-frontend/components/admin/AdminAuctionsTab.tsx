@@ -1,7 +1,7 @@
 /* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: design.md · designed-as-app */
 "use client";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { Input, Select, Tag as AntTag } from "antd";
+import { Input, message, Select, Tag as AntTag } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
   Gavel,
@@ -219,6 +219,7 @@ export function AdminAuctionsTab() {
   // Modal Cancel
   const [cancelTarget, setCancelTarget] = useState<AuctionListItemDto | null>(null);
   const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState("");
   const [cancelLoading, setCancelLoading] = useState(false);
 
   const showToast = (msg: string) => {
@@ -332,24 +333,20 @@ export function AdminAuctionsTab() {
   const handleConfirmCancel = async () => {
     if (!cancelTarget || !cancelReason.trim()) return;
     setCancelLoading(true);
+    setCancelError("");
     try {
-      await auctionService.cancelAuction(cancelTarget.auctionId, cancelReason);
+      await auctionService.cancelAuction(cancelTarget.auctionId, cancelReason.trim());
       showToast(`Đã hủy phiên đấu giá "${cancelTarget.auctionCode}".`);
       setCancelTarget(null);
       setCancelReason("");
       loadAuctions();
     } catch (e: any) {
-      // Optimistic cancel
-      setAuctions((prev) =>
-        prev.map((a) =>
-          a.auctionId === cancelTarget.auctionId
-            ? { ...a, auctionStatus: AuctionStatusEnum.CANCELLED, auctionStatusName: "CANCELLED" }
-            : a
-        )
-      );
-      showToast(`Đã hủy phiên đấu giá "${cancelTarget.auctionCode}".`);
-      setCancelTarget(null);
-      setCancelReason("");
+      const msg =
+        e instanceof Error && e.message
+          ? e.message
+          : "Không thể hủy phiên đấu giá. Vui lòng kiểm tra trạng thái giao dịch liên quan.";
+      setCancelError(msg);
+      void message.error(msg);
     } finally {
       setCancelLoading(false);
     }
@@ -932,10 +929,19 @@ export function AdminAuctionsTab() {
                 required
                 rows={3}
                 value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
+                onChange={(e) => {
+                  setCancelReason(e.target.value);
+                  if (cancelError) setCancelError("");
+                }}
                 placeholder="Ví dụ: Người bán yêu cầu tạm dừng để đối soát lại pháp lý sang tên, hoặc phát hiện nghi vấn gian lận trả giá..."
                 className="w-full text-xs p-2.5 border border-[#D1D5DB] rounded-[6px] focus:border-rose-500 focus:outline-none"
               ></textarea>
+
+              {cancelError && (
+                <div className="rounded-[6px] border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  {cancelError}
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-1">
                 <button
@@ -943,6 +949,7 @@ export function AdminAuctionsTab() {
                   onClick={() => {
                     setCancelTarget(null);
                     setCancelReason("");
+                    setCancelError("");
                   }}
                   className="px-3 py-1.5 border border-[#D1D5DB] text-xs font-semibold text-[#4B5563] rounded-[6px]"
                 >

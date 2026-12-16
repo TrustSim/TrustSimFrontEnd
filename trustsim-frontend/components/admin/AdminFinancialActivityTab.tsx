@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { App, Button, Input, InputNumber, Segmented, Select, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { RefreshCw } from "lucide-react";
+import { AlertTriangle, RefreshCw, ShieldCheck } from "lucide-react";
 import { AdminDataTable, AdminFilterBar, AdminPageHeader } from "@/components/admin/AdminDataPrimitives";
 import { walletService } from "@/services/walletService";
-import type { LedgerJournalDto, WalletTransactionDto } from "@/types/wallet";
+import type { AdminFinancialOverviewDto, LedgerJournalDto, WalletTransactionDto } from "@/types/wallet";
 
 type ViewMode = "REVENUE" | "TRANSACTIONS" | "WITHDRAWALS";
 type FinancialRow = LedgerJournalDto | WalletTransactionDto;
@@ -38,11 +38,25 @@ export function AdminFinancialActivityTab() {
   const [minAmount, setMinAmount] = useState<number | null>(null);
   const [maxAmount, setMaxAmount] = useState<number | null>(null);
   const [revenueType, setRevenueType] = useState("");
+  const [overview, setOverview] = useState<AdminFinancialOverviewDto | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { setDebouncedKeyword(keyword.trim()); setPageIndex(1); }, 300);
     return () => window.clearTimeout(timer);
   }, [keyword]);
+
+  const loadOverview = useCallback(async () => {
+    setOverviewLoading(true);
+    try {
+      const data = await walletService.adminGetFinancialOverview();
+      setOverview(data);
+    } catch {
+      // Giữ trạng thái hiện tại nếu tải tổng quan lỗi tạm thời
+    } finally {
+      setOverviewLoading(false);
+    }
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -67,6 +81,7 @@ export function AdminFinancialActivityTab() {
     }
   }, [debouncedKeyword, maxAmount, message, minAmount, mode, pageIndex, pageSize, revenueType, status, userId, walletId]);
 
+  useEffect(() => { void loadOverview(); }, [loadOverview]);
   useEffect(() => { void loadData(); }, [loadData]);
 
   const columns = useMemo<ColumnsType<FinancialRow>>(() => [
@@ -118,10 +133,103 @@ export function AdminFinancialActivityTab() {
     <div className="admin-tab space-y-4">
       <AdminPageHeader
         title="Dòng tiền & doanh thu sàn"
-        description="Tra cứu doanh thu, giao dịch ví và yêu cầu rút theo phân trang backend."
+        description="Tra cứu tổng quan tài chính, doanh thu, giao dịch ví và yêu cầu rút theo phân trang backend."
         badge={`${totalCount} bản ghi`}
-        actions={<Button onClick={() => void loadData()} loading={loading} icon={<RefreshCw size={14} aria-hidden="true" />}>Làm mới</Button>}
+        actions={
+          <Button
+            onClick={() => {
+              void loadOverview();
+              void loadData();
+            }}
+            loading={loading || overviewLoading}
+            icon={<RefreshCw size={14} aria-hidden="true" />}
+          >
+            Làm mới
+          </Button>
+        }
       />
+
+      {overview && (
+        <section className="space-y-3" aria-label="Tổng quan tài chính toàn sàn">
+          <div className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-[#e4e7ec] bg-[#e4e7ec] sm:grid-cols-2 xl:grid-cols-4">
+            <div className="bg-white px-4 py-3.5">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Tổng tiền ngân hàng (TK 1010)
+              </p>
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#001743]">
+                {formatVnd(overview.totalBankBalance)}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Khả dụng ví: {formatVnd(overview.userObligations.userAvailableBalance)}
+              </p>
+            </div>
+
+            <div className="bg-white px-4 py-3.5">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Nghĩa vụ khách hàng (2010+2020+2030)
+              </p>
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#001743]">
+                {formatVnd(overview.userObligations.totalCustomerFunds)}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Khóa cọc: {formatVnd(overview.userObligations.userLockedBalance)} · Escrow: {formatVnd(overview.userObligations.platformEscrowBalance)}
+              </p>
+            </div>
+
+            <div className="bg-white px-4 py-3.5">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Lợi nhuận sàn khả dụng
+              </p>
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-emerald-700">
+                {formatVnd(overview.platformRevenue.availableProfitForWithdrawal)}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Thu gộp: {formatVnd(overview.platformRevenue.totalGrossRevenue)} · Đã rút: {formatVnd(overview.platformRevenue.totalProfitWithdrawn)}
+              </p>
+            </div>
+
+            <div className="bg-white px-4 py-3.5">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Điều chỉnh quản trị ròng (TK 5010)
+              </p>
+              <p className={`mt-1 font-mono text-base font-bold tabular-nums ${
+                overview.totalAdminAdjustment === 0
+                  ? "text-slate-700"
+                  : overview.totalAdminAdjustment > 0
+                    ? "text-amber-700"
+                    : "text-rose-700"
+              }`}>
+                {formatVnd(overview.totalAdminAdjustment)}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Phí sàn: {formatVnd(overview.platformRevenue.totalFeeRevenueCollected)} · Phạt cọc: {formatVnd(overview.platformRevenue.totalPenaltyRevenueCollected)}
+              </p>
+            </div>
+          </div>
+
+          <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
+            overview.integrity.isAccountingEquationBalanced && overview.integrity.isChainValid
+              ? "border-emerald-200 bg-emerald-50/70 text-emerald-800"
+              : "border-rose-200 bg-rose-50/70 text-rose-800"
+          }`}>
+            <div className="flex items-center gap-2 font-semibold">
+              {overview.integrity.isAccountingEquationBalanced && overview.integrity.isChainValid ? (
+                <ShieldCheck size={15} className="shrink-0 text-emerald-600" />
+              ) : (
+                <AlertTriangle size={15} className="shrink-0 text-rose-600" />
+              )}
+              <span>
+                Phương trình kế toán (1010 + 5010 = Khách hàng + Lợi nhuận):{" "}
+                {overview.integrity.isAccountingEquationBalanced ? "Cân bằng" : "Mất cân bằng"} ·{" "}
+                Chuỗi sổ cái: {overview.integrity.isChainValid ? "Hợp lệ" : "Bất thường"}
+              </span>
+            </div>
+            <span className="text-[11px] opacity-80">
+              Kiểm toán lúc: {new Date(overview.integrity.lastAuditedAt).toLocaleString("vi-VN")}
+            </span>
+          </div>
+        </section>
+      )}
 
       <AdminFilterBar>
         <Segmented<ViewMode>

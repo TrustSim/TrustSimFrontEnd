@@ -200,9 +200,10 @@ export default function SettlementsTab({
       if (action === "SELLER_REJECT") await auctionService.sellerDecideRunnerUp(selected.auctionId, false);
 
       const messages: Record<SettlementAction, string> = {
-        PAY: "Đã thanh toán số tiền còn lại.",
+        PAY: "Đã thanh toán đủ tiền ký quỹ và chuyển sang bước ký hợp đồng.",
         FORFEIT: "Đã ghi nhận việc từ bỏ quyền mua.",
-        ACCEPT_RUNNER_UP: "Đã chấp nhận quyền mua.",
+        ACCEPT_RUNNER_UP:
+          "Đã nhận quyền mua Á quân. Vui lòng hoàn tất thanh toán phần tiền còn lại trong thời hạn ân hạn để mở hợp đồng.",
         REJECT_RUNNER_UP: "Đã từ chối quyền mua.",
         SELLER_APPROVE: "Đã đồng ý bán cho người trả giá kế tiếp.",
         SELLER_REJECT: "Đã từ chối bán cho người trả giá kế tiếp.",
@@ -232,12 +233,12 @@ export default function SettlementsTab({
       openDialog(item, "SELLER_APPROVE");
       return;
     }
-    if (item.deficitAmount > 0 && isBuyer(item)) {
-      onOpenDeposit(item.deficitAmount);
-      return;
-    }
     if (isRunnerUpItem(item)) {
       openDialog(item, "ACCEPT_RUNNER_UP");
+      return;
+    }
+    if (item.deficitAmount > 0 && isBuyer(item)) {
+      onOpenDeposit(item.deficitAmount);
       return;
     }
     openDialog(item, "PAY");
@@ -368,7 +369,8 @@ export default function SettlementsTab({
               <p className={styles.modalDesc}>
                 Bạn là người trả giá kế tiếp cho SIM{" "}
                 <strong>{formatPhoneNumber(selected.simPhoneNumber)}</strong>. Khi nhận quyền mua,
-                hệ thống sẽ chuyển sang bước thanh toán phần tiền còn lại.
+                hệ thống sẽ tái khóa khoản cọc tối thiểu quy định (nếu có) và chuyển sang bước
+                thanh toán phần tiền còn lại trước khi ký hợp đồng.
               </p>
               <div className={styles.modalBreakdown}>
                 <div className={styles.mbRow}>
@@ -600,10 +602,10 @@ export default function SettlementsTab({
 
               const primaryLabel = seller
                 ? "Đồng ý bán"
-                : hasDeficit
-                  ? "Nạp thêm"
-                  : runnerUp
-                    ? "Nhận quyền mua"
+                : runnerUp
+                  ? "Nhận quyền mua"
+                  : hasDeficit
+                    ? "Nạp thêm"
                     : "Thanh toán";
               return (
                 <li

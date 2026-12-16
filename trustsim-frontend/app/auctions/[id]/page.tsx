@@ -15,6 +15,7 @@ import type { WalletDto } from "@/types/wallet";
 import { ToastContainer, ToastMessage } from "@/components/ui/Toast";
 import AuctionHelpPopover from "@/components/ui/AuctionHelpPopover";
 import { DepositModal } from "@/components/wallet/DepositModal";
+import { getWalletStatusMeta } from "@/components/wallet/walletFormatters";
 import PostAuctionSettlementTerminal from "@/components/auction/PostAuctionSettlementTerminal";
 import { getCarrierColor } from "@/services/simService";
 import { BidSortBy } from "@/types/api-filters";
@@ -688,6 +689,7 @@ export default function AuctionDetailPage({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Vui lòng kiểm tra số dư ví.";
       addToast({ type: "error", title: "Đăng ký không thành công", message: msg, duration: 5000 });
+      void walletService.getMyWallet().then(setWallet).catch(() => undefined);
       if (msg.includes("Số dư") || msg.includes("không đủ") || msg.includes("nạp thêm")) {
         window.setTimeout(() => setDepositModalOpen(true), 1200);
       }
@@ -742,6 +744,7 @@ export default function AuctionDetailPage({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Không thể gửi lượt trả giá.";
       addToast({ type: "error", title: "Đặt giá thất bại", message: msg, duration: 5000 });
+      void walletService.getMyWallet().then(setWallet).catch(() => undefined);
     } finally {
       setBidding(false);
     }
@@ -772,6 +775,7 @@ export default function AuctionDetailPage({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Đã có người mua trước.";
       addToast({ type: "error", title: "Không thể mua SIM", message: msg, duration: 5000 });
+      void walletService.getMyWallet().then(setWallet).catch(() => undefined);
     } finally {
       setAcceptingDutchBuy(false);
     }
@@ -885,6 +889,31 @@ export default function AuctionDetailPage({
       );
     }
 
+    const walletMeta = getWalletStatusMeta(wallet?.walletStatus);
+    if (wallet && !walletMeta.canBid) {
+      return (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] leading-relaxed text-rose-800 space-y-1.5">
+          <div className="font-bold flex items-center gap-1.5 text-rose-900">
+            <AlertTriangle size={15} className="shrink-0 text-rose-600" />
+            <span>{walletMeta.label}</span>
+          </div>
+          <p>{walletMeta.bannerText}</p>
+        </div>
+      );
+    }
+
+    if (!auction.isUserRegistered && wallet && !walletMeta.canRegisterAuction) {
+      return (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-900 space-y-1.5">
+          <div className="font-bold flex items-center gap-1.5 text-amber-950">
+            <AlertTriangle size={15} className="shrink-0 text-amber-700" />
+            <span>Không thể đăng ký phiên mới ({walletMeta.label})</span>
+          </div>
+          <p>{walletMeta.bannerText}</p>
+        </div>
+      );
+    }
+
     const needsDeposit = !auction.isUserRegistered && (auction.depositAmount || 0) > 0;
     if (needsDeposit) {
       const missingAmount = wallet ? Math.max(0, auction.depositAmount - wallet.availableBalance) : 0;
@@ -927,10 +956,29 @@ export default function AuctionDetailPage({
     }
 
     if (isScheduledPhase) {
+      if (!auction.isUserRegistered && (auction.depositAmount || 0) === 0) {
+        return (
+          <div className="space-y-2.5">
+            <p className="text-[13px] text-slate-600">
+              Phiên miễn cọc. Bấm đăng ký để giữ suất tham gia (mỗi ví chỉ được giữ tối đa 1 phiên mua tại một thời điểm).
+            </p>
+            <button
+              type="button"
+              onClick={handleRegisterParticipant}
+              disabled={registering}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#001743] px-4 text-[15px] font-semibold text-white transition-colors hover:bg-[#0b2a6b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4C5FD5] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+            >
+              {registering && <RefreshCw size={16} className="animate-spin" aria-hidden="true" />}
+              <span>{registering ? "Đang đăng ký…" : "Đăng ký tham gia phiên"}</span>
+            </button>
+          </div>
+        );
+      }
+
       return (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-center text-sm font-medium text-emerald-800">
           {auction.isUserRegistered
-            ? "Bạn đã đặt cọc · sẵn sàng tham gia khi phiên mở"
+            ? "Bạn đã đăng ký · sẵn sàng tham gia khi phiên mở"
             : "Phiên miễn cọc · sẵn sàng tham gia khi phiên mở"}
         </div>
       );
@@ -1033,6 +1081,8 @@ export default function AuctionDetailPage({
         isOpen={depositModalOpen}
         onClose={() => setDepositModalOpen(false)}
         initialAmount={depositInitialAmount || auction?.depositAmount || 500_000}
+        availableBalance={wallet?.availableBalance}
+        walletStatus={wallet?.walletStatus}
         onSuccess={() => {
           addToast({
             type: "success",
