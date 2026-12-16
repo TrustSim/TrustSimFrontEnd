@@ -1,4 +1,5 @@
 import { apiFetch } from "./apiClient";
+import { isAdminRole, isStaffRole } from "./adminRbac";
 import {
   clearStoredSession,
   ensureFreshAccessToken,
@@ -287,7 +288,16 @@ export const authService = {
   isAdmin(): boolean {
     const user = this.getUser();
     if (!user) return false;
-    return user?.role?.toUpperCase() === "ADMIN";
+    return isAdminRole(user.role);
+  },
+
+  /**
+   * Kiểm tra vai trò Nhân viên (Staff / CONSULTANT)
+   */
+  isStaff(): boolean {
+    const user = this.getUser();
+    if (!user) return false;
+    return isStaffRole(user.role);
   },
 
   /**

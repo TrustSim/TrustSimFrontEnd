@@ -16,6 +16,7 @@ interface ImportExportBarProps<T = any> {
   onExport?: () => void | Promise<void>;
   exportLoading?: boolean;
   showImport?: boolean;
+  showExport?: boolean;
 }
 
 export default function ImportExportBar<T = any>({
@@ -28,6 +29,7 @@ export default function ImportExportBar<T = any>({
   onExport,
   exportLoading = false,
   showImport = true,
+  showExport = true,
 }: ImportExportBarProps<T>) {
   const { message } = App.useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -113,14 +115,16 @@ export default function ImportExportBar<T = any>({
           </>
         )}
 
-        <Button
-          onClick={handleExport}
-          disabled={exportLoading}
-          title="Xuất bảng ra file Excel"
-          icon={<Download size={14} strokeWidth={1.8} aria-hidden="true" />}
-        >
-          {exportLoading ? "Đang xuất…" : "Xuất Excel"}
-        </Button>
+        {showExport && (
+          <Button
+            onClick={handleExport}
+            disabled={exportLoading}
+            title="Xuất bảng ra file Excel"
+            icon={<Download size={14} strokeWidth={1.8} aria-hidden="true" />}
+          >
+            {exportLoading ? "Đang xuất…" : "Xuất Excel"}
+          </Button>
+        )}
       </div>
 
       <Modal

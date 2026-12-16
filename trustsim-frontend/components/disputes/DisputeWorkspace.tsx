@@ -728,6 +728,7 @@ export function DisputeDetails({
   }, [id, refresh]);
 
   const searchStaff = async (keyword = "") => {
+    if (authService.getUser()?.role?.toUpperCase() !== "ADMIN") return;
     try {
       const users = await userService.getAdminUsers({ pageSize: 100, keyword });
       setCandidates(
@@ -1385,6 +1386,7 @@ export function DisputeQueue({ initialTicketId }: { initialTicketId?: string } =
   }, [loadKpis, refresh, refreshDetail, selectedId]);
 
   const searchStaff = async (q = "") => {
+    if (!isAdmin) return;
     try {
       const users = await userService.getAdminUsers({ pageSize: 100, keyword: q });
       setCandidates(

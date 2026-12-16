@@ -891,7 +891,7 @@ export default function AdminTransferReviewTab() {
   }
 
   async function openReassignModal() {
-    if (!selected) return;
+    if (!selected || !isAdmin) return;
     setReassignTargetUserId("");
     setReassignReason("");
     setReassignOpen(true);

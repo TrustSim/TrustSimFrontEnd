@@ -22,17 +22,20 @@ import {
   BookOpen,
   ScrollText,
   WalletCards,
+  Wallet,
   MessageCircle,
   ShieldCheck,
   X,
 } from "lucide-react";
+
+import { normalizePortalRole, type PortalKind } from "@/services/adminRbac";
 
 export interface NavItem {
   id: string;
   label: string;
   tab: string;
   href?: string;
-  roles?: ("ADMIN" | "CONSULTANT")[];
+  roles: ("ADMIN" | "CONSULTANT")[];
   icon: React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
   badge?: string | number;
   badgeType?: "danger" | "warning" | "info";
@@ -47,38 +50,58 @@ export const ADMIN_NAV_SECTIONS: NavSection[] = [
   {
     title: "Tổng quan",
     items: [
-      { id: "dashboard", label: "Tổng quan", tab: "dashboard", icon: LayoutDashboard },
+      { id: "dashboard", label: "Tổng quan", tab: "dashboard", roles: ["ADMIN"], icon: LayoutDashboard },
     ],
   },
   {
     title: "Kho SIM & Đấu giá",
     items: [
-      { id: "sims", label: "Quản lý SIM", tab: "sims", icon: Smartphone },
-      { id: "auctions", label: "Phiên đấu giá", tab: "auctions", icon: Gavel },
-      { id: "categories", label: "Danh mục SIM", tab: "categories", icon: FolderTree },
-      { id: "carriers", label: "Nhà mạng & Đầu số", tab: "carriers", icon: Radio },
+      { id: "sims", label: "Quản lý SIM", tab: "sims", roles: ["ADMIN"], icon: Smartphone },
+      { id: "auctions", label: "Phiên đấu giá", tab: "auctions", roles: ["ADMIN"], icon: Gavel },
+      { id: "categories", label: "Danh mục SIM", tab: "categories", roles: ["ADMIN"], icon: FolderTree },
+      { id: "carriers", label: "Nhà mạng & Đầu số", tab: "carriers", roles: ["ADMIN"], icon: Radio },
     ],
   },
   {
     title: "Tài chính & Tài khoản",
     items: [
-      { id: "transactions", label: "Giao dịch Ký quỹ", tab: "transactions", icon: CreditCard },
-      { id: "finance", label: "Dòng tiền & Doanh thu", tab: "finance", icon: WalletCards, roles: ["ADMIN"] },
-      { id: "ledger", label: "Sổ cái kế toán", tab: "ledger", icon: BookOpen, roles: ["ADMIN"] },
-      { id: "customers", label: "Khách hàng", tab: "customers", icon: Users },
-      { id: "staff", label: "Nhân sự & Nội bộ", tab: "staff", icon: UserCheck, roles: ["ADMIN"] },
+      { id: "transactions", label: "Giao dịch Ký quỹ", tab: "transactions", roles: ["ADMIN"], icon: CreditCard },
+      { id: "finance", label: "Dòng tiền & Doanh thu", tab: "finance", roles: ["ADMIN"], icon: WalletCards },
+      { id: "ledger", label: "Sổ cái kế toán", tab: "ledger", roles: ["ADMIN"], icon: BookOpen },
+      { id: "wallets", label: "Quản lý Ví", tab: "wallets", roles: ["ADMIN"], icon: Wallet },
+      { id: "customers", label: "Khách hàng", tab: "customers", roles: ["ADMIN"], icon: Users },
+      { id: "staff", label: "Nhân sự & Nội bộ", tab: "staff", roles: ["ADMIN"], icon: UserCheck },
     ],
   },
   {
     title: "Vận hành & An toàn",
     items: [
-      { id: "transfer-review", label: "Kiểm duyệt chuyển nhượng", tab: "transfer-review", icon: FileText },
-      { id: "disputes", label: "Khiếu nại", tab: "disputes", icon: AlertOctagon },
-      { id: "support-chat", label: "Hộp thư hỗ trợ", tab: "support-chat", icon: MessageCircle },
-      { id: "documents", label: "Tài liệu & Chính sách", tab: "documents", icon: FileText, roles: ["ADMIN"] },
-      { id: "audit-logs", label: "Nhật ký kiểm toán", tab: "audit-logs", icon: ScrollText, roles: ["ADMIN"] },
-      { id: "anomalies", label: "Giám sát AI Fraud", tab: "anomalies", icon: Bot, roles: ["ADMIN"] },
-      { id: "settings", label: "Cấu hình hệ thống", tab: "settings", icon: Settings, roles: ["ADMIN"] },
+      { id: "transfer-review", label: "Kiểm duyệt chuyển nhượng", tab: "transfer-review", roles: ["ADMIN"], icon: FileText },
+      { id: "disputes", label: "Khiếu nại", tab: "disputes", roles: ["ADMIN"], icon: AlertOctagon },
+      { id: "support-chat", label: "Hộp thư hỗ trợ", tab: "support-chat", roles: ["ADMIN"], icon: MessageCircle },
+      { id: "documents", label: "Tài liệu & Chính sách", tab: "documents", roles: ["ADMIN"], icon: FileText },
+      { id: "audit-logs", label: "Nhật ký kiểm toán", tab: "audit-logs", roles: ["ADMIN"], icon: ScrollText },
+      { id: "anomalies", label: "Giám sát AI Fraud", tab: "anomalies", roles: ["ADMIN"], icon: Bot },
+      { id: "settings", label: "Cấu hình hệ thống", tab: "settings", roles: ["ADMIN"], icon: Settings },
+    ],
+  },
+];
+
+export const STAFF_NAV_SECTIONS: NavSection[] = [
+  {
+    title: "Tổng quan nhân viên",
+    items: [
+      { id: "overview", label: "Tổng quan vận hành", tab: "overview", roles: ["CONSULTANT", "ADMIN"], icon: LayoutDashboard },
+    ],
+  },
+  {
+    title: "Nghiệp vụ được phân quyền",
+    items: [
+      { id: "sims", label: "Quản lý SIM", tab: "sims", roles: ["CONSULTANT", "ADMIN"], icon: Smartphone },
+      { id: "transfer-review", label: "Kiểm duyệt chuyển nhượng", tab: "transfer-review", roles: ["CONSULTANT", "ADMIN"], icon: FileText },
+      { id: "disputes", label: "Xử lý khiếu nại", tab: "disputes", roles: ["CONSULTANT", "ADMIN"], icon: AlertOctagon },
+      { id: "support-chat", label: "Hộp thư hỗ trợ", tab: "support-chat", roles: ["CONSULTANT", "ADMIN"], icon: MessageCircle },
+      { id: "transactions", label: "Giao dịch Ký quỹ", tab: "transactions", roles: ["CONSULTANT", "ADMIN"], icon: CreditCard },
     ],
   },
 ];
@@ -88,6 +111,7 @@ interface AdminSidebarProps {
   onToggleCollapse: () => void;
   currentTab: string;
   userRole?: string;
+  portalMode?: PortalKind;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -97,21 +121,27 @@ export default function AdminSidebar({
   onToggleCollapse,
   currentTab,
   userRole,
+  portalMode = "admin",
   mobileOpen = false,
   onCloseMobile,
 }: AdminSidebarProps) {
   // Khi mở dạng drawer trên mobile/tablet, luôn hiển thị đầy đủ tên menu
   const isExpanded = mobileOpen || !collapsed;
-  const normalizedRole = (userRole || "").toUpperCase();
-  const isConsultantOnly = normalizedRole === "CONSULTANT";
+  const normalizedRole = normalizePortalRole(userRole);
+  const sourceSections = portalMode === "staff" ? STAFF_NAV_SECTIONS : ADMIN_NAV_SECTIONS;
+  const basePath = portalMode === "staff" ? "/staff" : "/admin";
 
-  const visibleSections = ADMIN_NAV_SECTIONS.map((section) => ({
-    ...section,
-    items: section.items.filter((item) => {
-      if (!isConsultantOnly || !item.roles) return true;
-      return item.roles.includes("CONSULTANT");
-    }),
-  })).filter((section) => section.items.length > 0);
+  const visibleSections = sourceSections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => {
+        if (normalizedRole !== "ADMIN" && normalizedRole !== "CONSULTANT") {
+          return false;
+        }
+        return item.roles.includes(normalizedRole);
+      }),
+    }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <aside
@@ -126,7 +156,7 @@ export default function AdminSidebar({
       {/* Brand Header */}
       <div className="h-[60px] border-b border-[#e1e6f2] flex items-center justify-between px-4">
         <Link
-          href="/admin"
+          href={basePath}
           onClick={() => onCloseMobile?.()}
           className="flex items-center gap-2.5 min-w-0"
         >
@@ -141,7 +171,10 @@ export default function AdminSidebar({
           />
           {isExpanded && (
             <span className="text-[#001743] font-semibold tracking-tight text-[14px] truncate">
-              TrustSim <span className="text-[#66718b] font-normal text-xs">Quản trị</span>
+              TrustSim{" "}
+              <span className="text-[#66718b] font-normal text-xs">
+                {portalMode === "staff" ? "Nhân viên" : "Quản trị"}
+              </span>
             </span>
           )}
         </Link>
@@ -176,7 +209,7 @@ export default function AdminSidebar({
                 return (
                   <Link
                     key={item.id}
-                    href={item.href || `/admin?tab=${item.tab}`}
+                    href={item.href || `${basePath}?tab=${item.tab}`}
                     onClick={() => onCloseMobile?.()}
                     title={!isExpanded ? item.label : undefined}
                     className={`group flex items-center gap-3 px-3 py-2 rounded-md text-[13px] font-medium transition-colors duration-150 relative ${

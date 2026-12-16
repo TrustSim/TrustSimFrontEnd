@@ -41,11 +41,13 @@ export interface AuthResponseDto {
   expiresAt: string;
 }
 
+import type { WalletStatus } from "./wallet";
+
 export interface WalletDto {
   id: string;
   availableBalance: number;
   lockedBalance: number;
-  walletStatus: string;
+  walletStatus: WalletStatus | string;
 }
 
 export interface UserProfileDto {
@@ -60,6 +62,7 @@ export interface UserProfileDto {
   address?: string;
   avatarImg?: string;
   role: string;
+  isActive?: boolean;
   verificationStatus: "UNVERIFIED" | "PENDING_VERIFICATION" | "VERIFIED" | "REJECTED" | string;
   wallet?: WalletDto;
 }

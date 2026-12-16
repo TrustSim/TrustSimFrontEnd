@@ -30,6 +30,7 @@ import {
 } from "@/services/simService";
 import { walletService } from "@/services/walletService";
 import type { WalletDto } from "@/types/wallet";
+import { getWalletStatusMeta } from "@/components/wallet/walletFormatters";
 import { auctionValidators } from "@/utils/validators";
 import { AuctionGuideModal } from "@/components/auction/AuctionGuide";
 import styles from "./CreateAuctionWizardModal.module.css";
@@ -921,6 +922,18 @@ export default function CreateAuctionWizardModal({
         walletBalance:
           walletError ||
           "Chưa tải được thông tin ví để xác minh số dư. Vui lòng bấm Thử lại.",
+      });
+      focusElement(walletBlockRef.current);
+      return;
+    }
+
+    const walletStatusMeta = getWalletStatusMeta(wallet.walletStatus);
+    if (!walletStatusMeta.canCreateAuction) {
+      setFieldErrors({
+        walletBalance:
+          wallet.walletStatus === "LOCKED"
+            ? "Ví tiền của bạn đang bị khóa toàn phần. Vui lòng liên hệ quản trị viên/hỗ trợ để kiểm tra."
+            : "Ví tiền của bạn đang bị đóng băng (đang tham gia đấu giá mua / chờ thanh toán hoặc bị quản trị viên đóng băng). Vui lòng hoàn tất thanh toán phiên mua sang bước ký hợp đồng để ví hoạt động trở lại trước khi tạo phiên bán mới.",
       });
       focusElement(walletBlockRef.current);
       return;
@@ -2738,6 +2751,20 @@ export default function CreateAuctionWizardModal({
                         className={`${styles.noticeBanner} ${styles.noticeError}`}
                       >
                         {fieldErrors.walletBalance}
+                      </div>
+                    ) : !loadingWallet &&
+                      !walletError &&
+                      wallet &&
+                      !getWalletStatusMeta(wallet.walletStatus).canCreateAuction ? (
+                      <div
+                        role="alert"
+                        className={`${styles.noticeBanner} ${styles.noticeError}`}
+                      >
+                        <span>
+                          {wallet.walletStatus === "LOCKED"
+                            ? "Ví tiền đang bị khóa toàn phần (LOCKED), chưa thể khởi tạo phiên đấu giá."
+                            : "Ví tiền đang ở trạng thái đóng băng (FROZEN — đang tham gia mua/chờ thanh toán phiên khác hoặc bị quản trị viên đóng băng). Vui lòng hoàn tất thanh toán phiên mua sang bước ký hợp đồng trước khi tạo phiên bán mới."}
+                        </span>
                       </div>
                     ) : !loadingWallet &&
                       !walletError &&

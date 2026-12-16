@@ -23,6 +23,7 @@ import {
   WALLET_PRIMARY_BTN_STYLE,
   formatDateTimeVi,
   formatVnd,
+  getWalletStatusMeta,
   numberToVietnameseWords,
 } from "./walletFormatters";
 
@@ -30,6 +31,7 @@ export interface WithdrawModalProps {
   isOpen: boolean;
   onClose: () => void;
   availableBalance: number;
+  walletStatus?: string;
   onSuccess?: (tx: WalletTransactionDto) => void;
 }
 
@@ -86,6 +88,7 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
   isOpen,
   onClose,
   availableBalance,
+  walletStatus,
   onSuccess,
 }) => {
   if (!isOpen || typeof document === "undefined") {
@@ -96,6 +99,7 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
     <WithdrawModalContent
       onClose={onClose}
       availableBalance={availableBalance}
+      walletStatus={walletStatus}
       onSuccess={onSuccess}
     />,
     document.body
@@ -105,12 +109,14 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
 interface WithdrawModalContentProps {
   onClose: () => void;
   availableBalance: number;
+  walletStatus?: string;
   onSuccess?: (tx: WalletTransactionDto) => void;
 }
 
 function WithdrawModalContent({
   onClose,
   availableBalance,
+  walletStatus: initialWalletStatus,
   onSuccess,
 }: WithdrawModalContentProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -128,6 +134,28 @@ function WithdrawModalContent({
     null
   );
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
+  const [walletStatus, setWalletStatus] = useState<string>(
+    initialWalletStatus || "ACTIVE"
+  );
+
+  useEffect(() => {
+    if (initialWalletStatus !== undefined) {
+      setWalletStatus(initialWalletStatus);
+      return;
+    }
+    let active = true;
+    walletService
+      .getMyWallet({ includeDemoDeposits: false })
+      .then((w) => {
+        if (active && w.walletStatus) {
+          setWalletStatus(w.walletStatus);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [initialWalletStatus]);
 
   const bankPickerRef = useRef<HTMLDivElement>(null);
   const bankSearchInputRef = useRef<HTMLInputElement>(null);
@@ -298,8 +326,11 @@ function WithdrawModalContent({
     window.setTimeout(() => setCopiedCode(false), 1800);
   };
 
+  const walletStatusMeta = getWalletStatusMeta(walletStatus);
+  const isWithdrawBlocked = !walletStatusMeta.canWithdraw;
   const remainingBalanceAfterWithdraw = Math.max(0, availableBalance - amount);
   const canProceedToReview =
+    !isWithdrawBlocked &&
     amount >= 50_000 &&
     amount <= 100_000_000 &&
     amount <= availableBalance &&
@@ -414,6 +445,12 @@ function WithdrawModalContent({
         <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
           {step === 1 && (
             <form onSubmit={handleProceedToReview} className="space-y-4">
+              {isWithdrawBlocked && walletStatusMeta.bannerText && (
+                <div className={`flex items-start gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium ${walletStatusMeta.bannerCls}`}>
+                  <AlertCircle size={15} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{walletStatusMeta.bannerText}</span>
+                </div>
+              )}
               {/* Source Balance Card (Style A Navy) */}
               <div
                 style={WALLET_NAVY_CARD_STYLE}

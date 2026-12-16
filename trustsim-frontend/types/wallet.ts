@@ -1,7 +1,14 @@
-import type { BaseQueryFilter, LedgerJournalSortBy, WalletTransactionSortBy } from "./common";
+import type {
+  BaseQueryFilter,
+  LedgerJournalSortBy,
+  WalletSortBy,
+  WalletTransactionSortBy,
+} from "./common";
 import type { RevenueHistoryQueryFilter } from "./api-filters";
 
 // ─── Wallet DTOs ──────────────────────────────────────────────────────────────
+
+export type WalletStatus = "ACTIVE" | "FROZEN" | "LOCKED";
 
 export interface WalletDto {
   id: string;
@@ -9,9 +16,10 @@ export interface WalletDto {
   availableBalance: number;
   lockedBalance: number;
   totalBalance: number;
-  walletStatus: "ACTIVE" | "FROZEN" | "SUSPENDED";
-  createdAt: string;
-  updatedAt: string;
+  walletStatus: WalletStatus;
+  lockVersion: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export type WalletTransactionType = "TOP_UP" | "WITHDRAW" | string;
@@ -70,16 +78,18 @@ export interface CreateWithdrawRequest {
 // ─── Admin Wallet DTOs ───────────────────────────────────────────────────────
 
 export interface AdminWalletDetailDto {
-  walletId: string;
-  userId: string;
+  id: string;
+  userAccountId: string;
   userName: string;
   email: string;
   fullName: string;
   availableBalance: number;
   lockedBalance: number;
-  totalBalance: number;
-  walletStatus: "ACTIVE" | "FROZEN" | "SUSPENDED";
-  createdAt: string;
+  walletStatus: WalletStatus;
+  isAdminFrozen?: boolean;
+  frozenReason?: string | null;
+  frozenAt?: string | null;
+  createdDate: string;
 }
 
 export interface WalletTransactionFilter extends BaseQueryFilter<WalletTransactionSortBy> {
@@ -89,13 +99,64 @@ export interface WalletTransactionFilter extends BaseQueryFilter<WalletTransacti
   maxAmount?: number;
 }
 
+export interface AdminWalletListFilter extends BaseQueryFilter<WalletSortBy> {
+  walletStatus?: WalletStatus;
+  minBalance?: number;
+  maxBalance?: number;
+}
+
 export interface AdminWalletFilter extends WalletTransactionFilter {
   keyword?: string;
   userId?: string;
   walletId?: string;
-  walletStatus?: "ACTIVE" | "FROZEN" | "SUSPENDED";
+  walletStatus?: WalletStatus;
   minBalance?: number;
   maxBalance?: number;
+}
+
+export interface AdminLockWalletPayload {
+  lock: boolean;
+  reason: string;
+  alsoLockUserAccount?: boolean;
+  alsoUnlockUserAccount?: boolean;
+}
+
+export interface AdminFreezeWalletPayload {
+  freeze: boolean;
+}
+
+export interface AdminAdjustBalancePayload {
+  amount: number;
+  reason: string;
+}
+
+export interface CustomerFundsBreakdownDto {
+  userAvailableBalance: number;
+  userLockedBalance: number;
+  platformEscrowBalance: number;
+  totalCustomerFunds: number;
+}
+
+export interface PlatformRevenueBreakdownDto {
+  totalFeeRevenueCollected: number;
+  totalPenaltyRevenueCollected: number;
+  totalGrossRevenue: number;
+  totalProfitWithdrawn: number;
+  availableProfitForWithdrawal: number;
+}
+
+export interface FinancialIntegritySummaryDto {
+  isAccountingEquationBalanced: boolean;
+  isChainValid: boolean;
+  lastAuditedAt: string;
+}
+
+export interface AdminFinancialOverviewDto {
+  totalBankBalance: number;
+  userObligations: CustomerFundsBreakdownDto;
+  platformRevenue: PlatformRevenueBreakdownDto;
+  totalAdminAdjustment: number;
+  integrity: FinancialIntegritySummaryDto;
 }
 
 export interface UnifiedWalletTransactionDto {
@@ -186,11 +247,20 @@ export interface AccountReconciliationDetail {
   isBalanced: boolean;
 }
 
+export type LedgerAnomalyType =
+  | "SEQUENCE_GAP"
+  | "PREV_HASH_BROKEN"
+  | "HASH_MISMATCH"
+  | "SIGNATURE_INVALID"
+  | "DOUBLE_ENTRY_UNBALANCED"
+  | "JOURNAL_SIGNATURE_INVALID"
+  | string;
+
 /** Backend: ChainAnomalyDetail — chi tiết bất thường chuỗi hash */
 export interface ChainAnomalyDetail {
   sequenceNumber: number;
   entryId: string;
-  anomalyType: string;
+  anomalyType: LedgerAnomalyType;
   description: string;
   expectedValue: string;
   actualValue: string;

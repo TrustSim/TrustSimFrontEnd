@@ -16,7 +16,8 @@ import { WithdrawModal } from "@/components/wallet/WithdrawModal";
 
 import { ProfileIcons as Icons } from "@/components/profile/ProfileIcons";
 import { ProfileTab } from "@/types/types";
-import { Camera, Loader2, Sparkles, Check, Clock, Plus, ArrowUpRight, ShieldCheck, Wallet } from "lucide-react";
+import { Camera, Loader2, Sparkles, Check, Clock, Plus, ArrowUpRight, ShieldCheck, Wallet, AlertTriangle } from "lucide-react";
+import { getWalletStatusMeta } from "@/components/wallet/walletFormatters";
 import { uploadImageToCloudinary } from "@/services/cloudinaryService";
 
 // Modular Tab Components
@@ -206,6 +207,8 @@ function ProfilePageInner() {
 
   const availableBalance = wallet?.availableBalance ?? profile?.wallet?.availableBalance ?? 0;
   const lockedBalance = wallet?.lockedBalance ?? profile?.wallet?.lockedBalance ?? 0;
+  const walletStatus = wallet?.walletStatus ?? profile?.wallet?.walletStatus ?? "ACTIVE";
+  const walletStatusMeta = getWalletStatusMeta(walletStatus);
 
   return (
     <div className="bg-[#F7F8FD] text-[#0B1630] font-sans flex flex-col pt-16 pb-10">
@@ -213,6 +216,8 @@ function ProfilePageInner() {
       <DepositModal
         isOpen={depositModalOpen}
         initialAmount={depositInitialAmount}
+        availableBalance={availableBalance}
+        walletStatus={walletStatus}
         onClose={() => setDepositModalOpen(false)}
         onSuccess={() => {
           fetchWallet();
@@ -224,6 +229,7 @@ function ProfilePageInner() {
         isOpen={withdrawModalOpen}
         onClose={() => setWithdrawModalOpen(false)}
         availableBalance={availableBalance}
+        walletStatus={walletStatus}
         onSuccess={(tx) => {
           fetchWallet();
           setWalletRefreshKey((k) => k + 1);
@@ -350,14 +356,14 @@ function ProfilePageInner() {
             </div>
 
             {/* Right Column: Real-time Wallet Card */}
-            <div className="rounded-[22px] border border-white/95 bg-white/85 p-3.5 sm:p-4 shadow-[0_8px_24px_rgba(0,23,67,0.05)] backdrop-blur-xl min-w-[260px] space-y-2">
-              <div className="flex items-center justify-between">
+            <div className="rounded-[22px] border border-white/95 bg-white/85 p-3.5 sm:p-4 shadow-[0_8px_24px_rgba(0,23,67,0.05)] backdrop-blur-xl min-w-[260px] max-w-[340px] space-y-2">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Số Dư Khả Dụng
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700 border border-emerald-200">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Hoạt động
+                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold border ${walletStatusMeta.badgeCls}`}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${walletStatusMeta.dotCls}`} />
+                  {walletStatusMeta.label}
                 </span>
               </div>
 
@@ -383,19 +389,30 @@ function ProfilePageInner() {
                 )}
               </div>
 
+              {walletStatusMeta.bannerText && (
+                <div className={`flex items-start gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] leading-snug ${walletStatusMeta.bannerCls}`}>
+                  <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                  <span>{walletStatusMeta.bannerText}</span>
+                </div>
+              )}
+
               {/* Action Buttons: Pill shapes */}
               <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
                 <button
                   type="button"
+                  disabled={!walletStatusMeta.canDeposit}
                   onClick={() => openDeposit()}
-                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-b from-[#0B2A6B] to-[#001743] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-transform hover:-translate-y-0.5 active:scale-95"
+                  title={!walletStatusMeta.canDeposit ? walletStatusMeta.bannerText || undefined : undefined}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-b from-[#0B2A6B] to-[#001743] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-transform hover:-translate-y-0.5 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0"
                 >
                   <Plus size={13} /> Nạp tiền
                 </button>
                 <button
                   type="button"
+                  disabled={!walletStatusMeta.canWithdraw}
                   onClick={() => setWithdrawModalOpen(true)}
-                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-[#001743] shadow-xs transition-colors active:scale-95"
+                  title={!walletStatusMeta.canWithdraw ? walletStatusMeta.bannerText || undefined : undefined}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-[#001743] shadow-xs transition-colors active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <ArrowUpRight size={13} /> Rút tiền
                 </button>
@@ -449,6 +466,7 @@ function ProfilePageInner() {
                   user={user}
                   profile={profile}
                   walletBalance={availableBalance}
+                  walletStatus={walletStatus}
                   isEkycVerified={isEkycVerified}
                   onNavigateTab={handleTabChange}
                   addToast={addToast}
@@ -483,6 +501,7 @@ function ProfilePageInner() {
               )}
               {activeTab === "transactions" && (
                 <TransactionsTab
+                  walletStatus={walletStatus}
                   onOpenDeposit={() => openDeposit()}
                   onOpenWithdraw={() => setWithdrawModalOpen(true)}
                   addToast={addToast}

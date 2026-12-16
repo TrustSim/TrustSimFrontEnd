@@ -1,7 +1,10 @@
 /* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: design.md · designed-as-app */
 "use client";
 import React, { useState, useMemo, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
+import { usePortalAuth } from "@/components/auth/PortalRoleGuard";
+import { isAdminTabAllowed } from "@/services/adminRbac";
 import { AdminCategoriesTab } from "@/components/admin/AdminCategoriesTab";
 import { AdminCarriersTab } from "@/components/admin/AdminCarriersTab";
 import { AdminSimsTab } from "@/components/admin/AdminSimsTab";
@@ -15,6 +18,7 @@ import AdminLedgerTab from "@/components/admin/AdminLedgerTab";
 import { AdminDocumentsTab } from "@/components/admin/AdminDocumentsTab";
 import { AdminAuditLogsTab } from "@/components/admin/AdminAuditLogsTab";
 import { AdminFinancialActivityTab } from "@/components/admin/AdminFinancialActivityTab";
+import { AdminWalletsTab } from "@/components/admin/AdminWalletsTab";
 import { AdminAnomaliesTab } from "@/components/admin/AdminAnomaliesTab";
 import ChatWorkspace from "@/components/chat/ChatWorkspace";
 import AdminTransferReviewTab from "@/components/admin/AdminTransferReviewTab";
@@ -215,7 +219,9 @@ interface AnomalyItem {
 export default function AdminControlCenter() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { verifiedRole } = usePortalAuth();
   const currentTab = searchParams?.get("tab") || "dashboard";
+  const canRenderAdminTab = verifiedRole === "ADMIN" && isAdminTabAllowed(currentTab);
 
   // Data States (Loaded from Backend APIs; empty defaults)
   const [sims, setSims] = useState<SimItem[]>([]);
@@ -387,8 +393,9 @@ export default function AdminControlCenter() {
   }, []);
 
   useEffect(() => {
+    if (verifiedRole !== "ADMIN") return;
     fetchDashboardData();
-  }, [fetchDashboardData]);
+  }, [fetchDashboardData, verifiedRole]);
 
   // =========================================================================
   // VIEW: 1. DASHBOARD (OPERATIONAL SUMMARY & PRIORITY ACTIONS)
@@ -1053,24 +1060,41 @@ export default function AdminControlCenter() {
       )}
 
       {/* Tab Router */}
-      {currentTab === "dashboard" && renderDashboard()}
-      {currentTab === "sims" && <AdminSimsTab />}
-      {currentTab === "auctions" && <AdminAuctionsTab />}
-      {currentTab === "transactions" && <AdminEscrowTab />}
-      {currentTab === "finance" && <AdminFinancialActivityTab />}
-      {currentTab === "categories" && <AdminCategoriesTab />}
-      {currentTab === "carriers" && <AdminCarriersTab />}
-      {currentTab === "customers" && <AdminCustomersTab />}
-      {currentTab === "staff" && <AdminStaffTab />}
-      {currentTab === "users" && <AdminCustomersTab />}
-      {currentTab === "disputes" && <AdminDisputesTab ticketId={searchParams?.get("ticketId") || undefined} />}
-      {currentTab === "transfer-review" && <AdminTransferReviewTab />}
-      {currentTab === "documents" && <AdminDocumentsTab />}
-      {currentTab === "audit-logs" && <AdminAuditLogsTab />}
-      {currentTab === "ledger" && <AdminLedgerTab />}
-      {currentTab === "anomalies" && <AdminAnomaliesTab />}
-      {currentTab === "support-chat" && <ChatWorkspace staff />}
-      {currentTab === "settings" && <AdminSettingsTab />}
+      {!canRenderAdminTab && (
+        <div className="rounded-xl border border-rose-200 bg-white p-8 text-center space-y-3">
+          <h2 className="text-base font-bold text-[#001743]">
+            Mục quản trị không hợp lệ hoặc không được phép truy cập
+          </h2>
+          <p className="text-xs text-slate-600">
+            Vui lòng chọn chức năng hợp lệ từ thanh điều hướng dành cho Quản trị viên.
+          </p>
+          <Link
+            href="/admin"
+            className="inline-flex items-center rounded-lg bg-[#001743] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0b2a6b]"
+          >
+            Về Tổng quan Quản trị
+          </Link>
+        </div>
+      )}
+      {canRenderAdminTab && currentTab === "dashboard" && renderDashboard()}
+      {canRenderAdminTab && currentTab === "sims" && <AdminSimsTab />}
+      {canRenderAdminTab && currentTab === "auctions" && <AdminAuctionsTab />}
+      {canRenderAdminTab && currentTab === "transactions" && <AdminEscrowTab />}
+      {canRenderAdminTab && currentTab === "finance" && <AdminFinancialActivityTab />}
+      {canRenderAdminTab && currentTab === "categories" && <AdminCategoriesTab />}
+      {canRenderAdminTab && currentTab === "carriers" && <AdminCarriersTab />}
+      {canRenderAdminTab && currentTab === "customers" && <AdminCustomersTab />}
+      {canRenderAdminTab && currentTab === "staff" && <AdminStaffTab />}
+      {canRenderAdminTab && currentTab === "users" && <AdminCustomersTab />}
+      {canRenderAdminTab && currentTab === "disputes" && <AdminDisputesTab ticketId={searchParams?.get("ticketId") || undefined} />}
+      {canRenderAdminTab && currentTab === "transfer-review" && <AdminTransferReviewTab />}
+      {canRenderAdminTab && currentTab === "documents" && <AdminDocumentsTab />}
+      {canRenderAdminTab && currentTab === "audit-logs" && <AdminAuditLogsTab />}
+      {canRenderAdminTab && currentTab === "ledger" && <AdminLedgerTab />}
+      {canRenderAdminTab && currentTab === "wallets" && <AdminWalletsTab />}
+      {canRenderAdminTab && currentTab === "anomalies" && <AdminAnomaliesTab />}
+      {canRenderAdminTab && currentTab === "support-chat" && <ChatWorkspace staff />}
+      {canRenderAdminTab && currentTab === "settings" && <AdminSettingsTab />}
 
 
 

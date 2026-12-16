@@ -7,6 +7,7 @@ import { AuthResponseDto, UserProfileDto } from "@/types/auth";
 import { ToastMessage } from "@/components/ui/Toast";
 import { ProfileTab } from "../../types/types";
 import { walletService } from "@/services/walletService";
+import { getWalletStatusMeta } from "@/components/wallet/walletFormatters";
 import { tradeService } from "@/services/tradeService";
 import { getMySims, formatPhoneNumber } from "@/services/simService";
 import {
@@ -32,6 +33,7 @@ interface OverviewTabProps {
   user: AuthResponseDto | null;
   profile: UserProfileDto | null;
   walletBalance: number;
+  walletStatus?: string;
   isEkycVerified: boolean;
   onNavigateTab: (tab: ProfileTab) => void;
   addToast: (t: Omit<ToastMessage, "id">) => void;
@@ -78,10 +80,12 @@ export default function OverviewTab({
   user,
   profile,
   walletBalance,
+  walletStatus,
   isEkycVerified,
   onNavigateTab,
   addToast,
 }: OverviewTabProps) {
+  const walletStatusMeta = getWalletStatusMeta(walletStatus);
   const router = useRouter();
   const [stats, setStats] = useState({
     ownedSimsCount: 0,
@@ -302,8 +306,8 @@ export default function OverviewTab({
                   </div>
                 ) : null}
                 <div className="text-[10px] text-slate-400 mt-1 flex items-center gap-1 font-medium">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
-                  Bảo chứng ví 100%
+                  <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${walletStatusMeta.dotCls}`} />
+                  {walletStatusMeta.status === "ACTIVE" ? "Bảo chứng ví 100%" : walletStatusMeta.label}
                 </div>
               </div>
               <div className="h-8 w-8 rounded-xl bg-white border border-slate-200/70 text-[#001743] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform shadow-2xs">

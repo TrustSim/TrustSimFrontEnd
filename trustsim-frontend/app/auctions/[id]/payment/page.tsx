@@ -17,6 +17,7 @@ import { WalletDto } from "@/types/wallet";
 import { formatPhoneNumber } from "@/services/simService";
 import { ToastContainer, ToastMessage } from "@/components/ui/Toast";
 import { DepositModal } from "@/components/wallet/DepositModal";
+import { getWalletStatusMeta } from "@/components/wallet/walletFormatters";
 import { RefreshCw, ArrowRight, X } from "lucide-react";
 import styles from "@/components/disputes/SoftCloudDetail.module.css";
 
@@ -174,9 +175,14 @@ export default function AuctionPaymentTerminalPage({
 
   const hasPaymentAction =
     settlement?.role === "WINNER" || settlement?.role === "RUNNER_UP";
-  const canPay = hasPaymentAction && deficitAmount === 0;
   const isRunnerUpOffer =
     isRunnerUp && settlement?.actionRequired === "RESPOND_RUNNER_UP_OFFER";
+  const walletStatusMeta = getWalletStatusMeta(wallet?.walletStatus);
+  const isWalletLocked = wallet?.walletStatus === "LOCKED";
+  const isWalletFrozenForRunnerUp = Boolean(
+    isRunnerUpOffer && wallet && wallet.walletStatus !== "ACTIVE"
+  );
+  const canPay = hasPaymentAction && deficitAmount === 0 && !isWalletLocked;
   const balanceAfterPay = availableBalance - remainingPaymentRequired;
 
   const deadlineDateStr =
@@ -252,20 +258,24 @@ export default function AuctionPaymentTerminalPage({
 
   const handleAcceptRunnerUp = async () => {
     if (!auction) return;
-    if (!canPay) {
-      setDepositInitialAmount(deficitAmount);
-      setDepositModalOpen(true);
+    if (wallet && wallet.walletStatus !== "ACTIVE") {
+      addToast({
+        type: "error",
+        title: "Ví không ở trạng thái ACTIVE",
+        message:
+          walletStatusMeta.bannerText ||
+          "Ví tiền phải ở trạng thái ACTIVE mới có thể nhận quyền mua Á quân.",
+      });
       return;
     }
     setActionLoading("ACCEPT_RUNNER_UP");
     try {
       await auctionService.acceptRunnerUpOffer(auction.id);
-      setPaymentSuccess(true);
       addToast({
         type: "success",
-        title: "Đã nhận quyền mua & ký quỹ thành công",
+        title: "Đã nhận quyền mua Á quân",
         message:
-          "Hệ thống đã cấn trừ ký quỹ từ ví khả dụng và khởi tạo hợp đồng chuyển nhượng.",
+          "Hệ thống đã khóa cọc quy định (nếu có) và chuyển sang bước Thanh toán phần tiền còn lại trước hạn để mở hợp đồng.",
       });
       await fetchData(true);
     } catch (err: unknown) {
@@ -277,6 +287,7 @@ export default function AuctionPaymentTerminalPage({
             ? err.message
             : "Không thể chấp thuận quyền mua.",
       });
+      void walletService.getMyWallet({ includeDemoDeposits: false }).then(setWallet).catch(() => undefined);
     } finally {
       setActionLoading(null);
     }
@@ -683,7 +694,31 @@ export default function AuctionPaymentTerminalPage({
                       </strong>
                     </div>
 
-                    {deficitAmount > 0 ? (
+                    {(isWalletLocked || isWalletFrozenForRunnerUp) && walletStatusMeta.bannerText ? (
+                      <div className={styles.railAlert}>
+                        <strong>{walletStatusMeta.label}:</strong>{" "}
+                        {walletStatusMeta.bannerText}
+                      </div>
+                    ) : isRunnerUpOffer ? (
+                      <>
+                        <div className={`${styles.railAlert} ${styles.railAlertOk}`}>
+                          Khi nhận quyền mua Á quân, hệ thống sẽ tái khóa khoản cọc tối thiểu{" "}
+                          <strong>{formatVND(auction.depositAmount)}</strong> (nếu có) và chuyển
+                          sang bước thanh toán phần tiền còn lại trong thời hạn ân hạn.
+                        </div>
+                        <button
+                          type="button"
+                          disabled={actionLoading !== null || isExpired}
+                          onClick={handleAcceptRunnerUp}
+                          className={styles.btnOnNavy}
+                        >
+                          {actionLoading === "ACCEPT_RUNNER_UP" && (
+                            <RefreshCw size={15} className="animate-spin" />
+                          )}
+                          <span>Nhận quyền mua SIM</span>
+                        </button>
+                      </>
+                    ) : deficitAmount > 0 ? (
                       <>
                         <div className={styles.railAlert}>
                           Ví hiện còn thiếu{" "}
@@ -692,7 +727,7 @@ export default function AuctionPaymentTerminalPage({
                         </div>
                         <button
                           type="button"
-                          disabled={isExpired}
+                          disabled={isExpired || !walletStatusMeta.canDeposit}
                           onClick={() => {
                             setDepositInitialAmount(deficitAmount);
                             setDepositModalOpen(true);
@@ -713,25 +748,14 @@ export default function AuctionPaymentTerminalPage({
                         <button
                           type="button"
                           disabled={actionLoading !== null || isExpired}
-                          onClick={
-                            isRunnerUpOffer
-                              ? handleAcceptRunnerUp
-                              : handleConfirmPayment
-                          }
+                          onClick={handleConfirmPayment}
                           className={styles.btnOnNavy}
                         >
-                          {(actionLoading === "PAY" ||
-                            actionLoading === "ACCEPT_RUNNER_UP") && (
+                          {actionLoading === "PAY" && (
                             <RefreshCw size={15} className="animate-spin" />
                           )}
                           <span>
-                            {isRunnerUpOffer
-                              ? `Nhận mua & Thanh toán ${formatVND(
-                                  remainingPaymentRequired
-                                )}`
-                              : `Thanh toán ${formatVND(
-                                  remainingPaymentRequired
-                                )}`}
+                            {`Thanh toán ${formatVND(remainingPaymentRequired)}`}
                           </span>
                         </button>
                       </>
@@ -886,6 +910,8 @@ export default function AuctionPaymentTerminalPage({
       <DepositModal
         isOpen={depositModalOpen}
         initialAmount={depositInitialAmount}
+        availableBalance={wallet?.availableBalance}
+        walletStatus={wallet?.walletStatus}
         onClose={() => {
           setDepositModalOpen(false);
           void fetchData(true);

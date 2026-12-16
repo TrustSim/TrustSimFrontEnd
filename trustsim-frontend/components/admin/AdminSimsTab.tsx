@@ -29,6 +29,8 @@ import {
 } from "lucide-react";
 import ImportExportBar from "@/components/admin/ImportExportBar";
 import { ExcelColumnDef, exportTableToExcel } from "@/services/excelService";
+import { authService } from "@/services/authService";
+import { isAdminRole } from "@/services/adminRbac";
 import {
   getAdminSims,
   createAdminSim,
@@ -85,6 +87,7 @@ const SIM_EXPORT_COLUMNS: ExcelColumnDef<AdminSimItemDto>[] = [
 ];
 
 export function AdminSimsTab() {
+  const isAdmin = isAdminRole(authService.getUser()?.role);
   // State: Data
   const [sims, setSims] = useState<AdminSimItemDto[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -270,7 +273,7 @@ export function AdminSimsTab() {
     { title: "Chủ sở hữu", key: "owner", width: 190, render: (_, sim) => sim.ownerFullName ? <div><span className="block font-medium text-slate-800">{sim.ownerFullName}</span><span className="font-mono text-[11px] text-slate-500">{sim.ownerPhoneNumber || "—"}</span></div> : <AntTag>Kho sàn TrustSim</AntTag> },
     { title: <AdminSortButton label="Trạng thái" align="center" active={sortKey === "status"} direction={sortDirection} onClick={() => changeSort("status")} />, dataIndex: "simStatus", key: "status", width: 145, align: "center", render: (value: SimStatus) => <AdminStatusBadge status={value} label={getSimStatusLabel(value)} tone={value === "IN_AUCTION" ? "info" : undefined} /> },
     { title: "Ngày tạo", dataIndex: "createdDate", key: "created", width: 112, render: (value) => value ? new Date(value).toLocaleDateString("vi-VN") : "—" },
-    { title: "Thao tác", key: "actions", width: 136, fixed: "right", align: "right", render: (_, sim) => <div className="flex justify-end gap-1" onClick={(event) => event.stopPropagation()}><AdminIconButton label="Xem chi tiết" icon={Eye} onClick={() => handleOpenDrawer(sim, "view")} /><AdminIconButton label="Chỉnh sửa SIM" icon={Edit3} onClick={() => handleOpenDrawer(sim, "edit")} /><AdminIconButton label="Xóa SIM" icon={Trash2} danger onClick={() => { setSimToDelete(sim); setDeleteModalOpen(true); }} /></div> },
+    { title: "Thao tác", key: "actions", width: isAdmin ? 136 : 96, fixed: "right", align: "right", render: (_, sim) => <div className="flex justify-end gap-1" onClick={(event) => event.stopPropagation()}><AdminIconButton label="Xem chi tiết" icon={Eye} onClick={() => handleOpenDrawer(sim, "view")} /><AdminIconButton label="Chỉnh sửa SIM" icon={Edit3} onClick={() => handleOpenDrawer(sim, "edit")} />{isAdmin && <AdminIconButton label="Xóa SIM" icon={Trash2} danger onClick={() => { setSimToDelete(sim); setDeleteModalOpen(true); }} />}</div> },
   ];
 
   const handleExport = async () => {
@@ -477,6 +480,7 @@ export function AdminSimsTab() {
             entityName="SIM"
             onExport={handleExport}
             exportLoading={exporting}
+            showExport={isAdmin}
             onImport={async (rows) => {
               showToast(`Đang xử lý ${rows.length} bản ghi nhập từ tệp…`);
               fetchSims();
@@ -864,17 +868,19 @@ export function AdminSimsTab() {
                           >
                             <Edit3 size={15} />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSimToDelete(s);
-                              setDeleteModalOpen(true);
-                            }}
-                            className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                            title="Xóa SIM"
-                          >
-                            <Trash2 size={15} />
-                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSimToDelete(s);
+                                setDeleteModalOpen(true);
+                              }}
+                              className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                              title="Xóa SIM"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

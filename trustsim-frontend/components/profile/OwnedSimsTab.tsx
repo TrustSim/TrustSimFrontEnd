@@ -24,7 +24,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ToastMessage } from "@/components/ui/Toast";
-import { OwnedSim } from "../../types/types";
+import { getOwnedSimLifecycleMeta, OwnedSim } from "../../types/types";
 import CreateAuctionWizardModal from "./CreateAuctionWizardModal";
 import VerifySimOwnershipModal from "./VerifySimOwnershipModal";
 import SimDetailModal from "./SimDetailModal";
@@ -135,6 +135,7 @@ function OwnedSimHeroCard({
   onOpenAiValuation: (s: OwnedSim) => void;
 }) {
   const isOwnerVerified = sim.ownershipStatus === "VERIFIED_OWNER";
+  const lifecycle = getOwnedSimLifecycleMeta(sim);
   const btnBase =
     "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 transition-colors motion-reduce:transition-none cursor-pointer";
   const metaText = [sim.formatRhythmName, sim.categoryNames?.join(", ")].filter(Boolean).join(" · ");
@@ -153,8 +154,18 @@ function OwnedSimHeroCard({
           </span>
           <button
             type="button"
-            className={`${btnBase} h-8 shrink-0 bg-indigo-50 px-2.5 text-indigo-700 hover:bg-indigo-100`}
-            onClick={() => onOpenAiValuation(sim)}
+            disabled={!lifecycle.canMutate}
+            className={`${btnBase} h-8 shrink-0 px-2.5 ${
+              lifecycle.canMutate
+                ? "bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                : "bg-slate-100 text-slate-400 cursor-not-allowed"
+            }`}
+            onClick={() => lifecycle.canMutate && onOpenAiValuation(sim)}
+            title={
+              lifecycle.canMutate
+                ? "Thẩm định & áp dụng giá AI"
+                : `Không thể áp giá khi SIM đang ${lifecycle.label.toLowerCase()}`
+            }
             aria-label={`Định giá AI cho SIM ${sim.simNumber}`}
           >
             <Sparkles size={14} aria-hidden="true" />
@@ -206,16 +217,26 @@ function OwnedSimHeroCard({
           <div className="flex items-center gap-1">
             <button
               type="button"
-              className={`${btnBase} h-8 px-2.5 text-slate-600 hover:bg-slate-100 hover:text-[#001743]`}
-              onClick={() => onOpenUpdate(sim)}
+              disabled={!lifecycle.canMutate}
+              className={`${btnBase} h-8 px-2.5 ${
+                lifecycle.canMutate
+                  ? "text-slate-600 hover:bg-slate-100 hover:text-[#001743]"
+                  : "text-slate-300 cursor-not-allowed"
+              }`}
+              onClick={() => lifecycle.canMutate && onOpenUpdate(sim)}
             >
               <Pencil size={13} />
               <span>Sửa</span>
             </button>
             <button
               type="button"
-              className={`${btnBase} h-8 px-2.5 text-rose-600 hover:bg-rose-50 hover:text-rose-700`}
-              onClick={() => onOpenDelete(sim)}
+              disabled={!lifecycle.canMutate}
+              className={`${btnBase} h-8 px-2.5 ${
+                lifecycle.canMutate
+                  ? "text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                  : "text-slate-300 cursor-not-allowed"
+              }`}
+              onClick={() => lifecycle.canMutate && onOpenDelete(sim)}
             >
               <Trash2 size={13} />
               <span>Xóa</span>
@@ -233,6 +254,12 @@ function OwnedSimHeroCard({
             >
               Đang đấu giá
             </Link>
+          ) : !lifecycle.canCreateAuction ? (
+            <span
+              className={`inline-flex h-8 shrink-0 items-center rounded-lg border px-3 text-xs font-semibold ${lifecycle.badgeCls}`}
+            >
+              {lifecycle.label}
+            </span>
           ) : (
             <button
               type="button"
@@ -329,6 +356,7 @@ export default function OwnedSimsTab({
             item.verificationStatus === 2 || item.verificationStatus === "VERIFIED"
               ? "VERIFIED_OWNER"
               : "UNVERIFIED",
+          simStatus: item.simStatus,
           estimatedValue: item.price !== undefined && item.price > 0 ? item.price : 0,
           createdDate: item.createdDate
             ? new Date(item.createdDate).toLocaleDateString("vi-VN")
@@ -667,6 +695,17 @@ export default function OwnedSimsTab({
       });
       return;
     }
+    if (sim) {
+      const lifecycle = getOwnedSimLifecycleMeta(sim);
+      if (!lifecycle.canCreateAuction) {
+        addToast({
+          type: "error",
+          title: "SIM không ở trạng thái sẵn sàng",
+          message: `Số SIM này hiện đang ở trạng thái "${lifecycle.label}", không thể tạo phiên đấu giá mới.`,
+        });
+        return;
+      }
+    }
     setSelectedSimForAuction(sim || null);
     setIsCreateAuctionOpen(true);
   };
@@ -799,6 +838,7 @@ export default function OwnedSimsTab({
               <tbody className="divide-y divide-slate-100">
                 {ownedSims.map((sim) => {
                   const isOwnerVerified = sim.ownershipStatus === "VERIFIED_OWNER";
+                  const lifecycle = getOwnedSimLifecycleMeta(sim);
                   return (
                     <tr key={sim.id} className="hover:bg-slate-50/70 transition-colors h-16">
                       {/* Cột 1: Số SIM */}
@@ -857,11 +897,20 @@ export default function OwnedSimsTab({
                         </div>
                         <button
                           type="button"
-                          onClick={() => setSelectedSimForAiValuation(sim)}
-                          className="inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold text-violet-700 bg-violet-50 hover:bg-violet-100 border border-violet-200 transition-colors cursor-pointer"
-                          title="Thẩm định giá với AI"
+                          disabled={!lifecycle.canMutate}
+                          onClick={() => lifecycle.canMutate && setSelectedSimForAiValuation(sim)}
+                          className={`inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
+                            lifecycle.canMutate
+                              ? "text-violet-700 bg-violet-50 hover:bg-violet-100 border-violet-200 cursor-pointer"
+                              : "text-slate-400 bg-slate-100 border-slate-200 cursor-not-allowed"
+                          }`}
+                          title={
+                            lifecycle.canMutate
+                              ? "Thẩm định giá với AI"
+                              : `Không thể áp giá khi SIM đang ${lifecycle.label.toLowerCase()}`
+                          }
                         >
-                          <Sparkles size={10} className="text-violet-600" />
+                          <Sparkles size={10} className={lifecycle.canMutate ? "text-violet-600" : "text-slate-400"} />
                           <span>Thẩm định AI</span>
                         </button>
                       </td>
@@ -871,9 +920,14 @@ export default function OwnedSimsTab({
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setSelectedSimForAiValuation(sim)}
-                            className="p-1.5 rounded-full border border-violet-200 hover:bg-violet-50 text-violet-600 transition-colors cursor-pointer"
-                            title="Thẩm định giá với AI"
+                            disabled={!lifecycle.canMutate}
+                            onClick={() => lifecycle.canMutate && setSelectedSimForAiValuation(sim)}
+                            className={`p-1.5 rounded-full border transition-colors ${
+                              lifecycle.canMutate
+                                ? "border-violet-200 hover:bg-violet-50 text-violet-600 cursor-pointer"
+                                : "border-slate-200 text-slate-300 cursor-not-allowed"
+                            }`}
+                            title={lifecycle.canMutate ? "Thẩm định giá với AI" : `Không thể áp giá khi SIM đang ${lifecycle.label.toLowerCase()}`}
                           >
                             <Sparkles size={13} />
                           </button>
@@ -887,17 +941,27 @@ export default function OwnedSimsTab({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setSelectedSimForUpdate(sim)}
-                            className="p-1.5 rounded-full border border-slate-200 hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-                            title="Chỉnh sửa thông tin SIM"
+                            disabled={!lifecycle.canMutate}
+                            onClick={() => lifecycle.canMutate && setSelectedSimForUpdate(sim)}
+                            className={`p-1.5 rounded-full border transition-colors ${
+                              lifecycle.canMutate
+                                ? "border-slate-200 hover:bg-slate-100 text-slate-600 cursor-pointer"
+                                : "border-slate-200 text-slate-300 cursor-not-allowed"
+                            }`}
+                            title={lifecycle.canMutate ? "Chỉnh sửa thông tin SIM" : `Không thể sửa khi SIM đang ${lifecycle.label.toLowerCase()}`}
                           >
                             <Pencil size={13} />
                           </button>
                           <button
                             type="button"
-                            onClick={() => setSelectedSimForDelete(sim)}
-                            className="p-1.5 rounded-full border border-rose-200 hover:bg-rose-50 text-rose-600 transition-colors cursor-pointer"
-                            title="Xóa SIM"
+                            disabled={!lifecycle.canMutate}
+                            onClick={() => lifecycle.canMutate && setSelectedSimForDelete(sim)}
+                            className={`p-1.5 rounded-full border transition-colors ${
+                              lifecycle.canMutate
+                                ? "border-rose-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                                : "border-slate-200 text-slate-300 cursor-not-allowed"
+                            }`}
+                            title={lifecycle.canMutate ? "Xóa SIM" : `Không thể xóa khi SIM đang ${lifecycle.label.toLowerCase()}`}
                           >
                             <Trash2 size={13} />
                           </button>
@@ -914,6 +978,12 @@ export default function OwnedSimsTab({
                               <span>Đang đấu giá</span>
                               <ArrowRight size={12} />
                             </Link>
+                          ) : !lifecycle.canCreateAuction ? (
+                            <span
+                              className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold border ${lifecycle.badgeCls}`}
+                            >
+                              {lifecycle.label}
+                            </span>
                           ) : isOwnerVerified ? (
                             <button
                               type="button"

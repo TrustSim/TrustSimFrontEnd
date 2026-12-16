@@ -20,6 +20,8 @@ import {
   RightDrawer,
 } from "@/components/ui/RightDrawer";
 import { tradeService } from "@/services/tradeService";
+import { authService } from "@/services/authService";
+import { isAdminRole } from "@/services/adminRbac";
 import { SortOrder, TradeTransactionSortBy } from "@/types/common";
 import type { TradeTransactionDto, TradeTransactionStatus } from "@/types/trade";
 import { Button, DatePicker, Input, InputNumber, Select } from "antd";
@@ -106,6 +108,7 @@ const PIPELINE = [
 ];
 
 export default function AdminEscrowTab() {
+  const canExportTrades = isAdminRole(authService.getUser()?.role);
   const [trades, setTrades] = useState<TradeTransactionDto[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -270,7 +273,7 @@ export default function AdminEscrowTab() {
         title="Quản lý giao dịch ký quỹ"
         description="Theo dõi tiền ký quỹ và toàn bộ vòng đời chuyển nhượng SIM từ dữ liệu vận hành thực tế."
         badge={`${totalCount.toLocaleString("vi-VN")} giao dịch`}
-        actions={<><Button icon={<Download size={14} />} loading={exporting} onClick={handleExport}>Xuất Excel</Button><Button aria-label="Làm mới dữ liệu" icon={<RefreshCw size={14} />} loading={loading} onClick={fetchTrades} /></>}
+        actions={<>{canExportTrades && <Button icon={<Download size={14} />} loading={exporting} onClick={handleExport}>Xuất Excel</Button>}<Button aria-label="Làm mới dữ liệu" icon={<RefreshCw size={14} />} loading={loading} onClick={fetchTrades} /></>}
       />
 
       <section className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-[#e4e7ec] bg-[#e4e7ec] sm:grid-cols-3">
