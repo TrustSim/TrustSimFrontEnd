@@ -18,8 +18,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!authorization?.startsWith("Bearer ")) return new Response("Cần đăng nhập để xem tài liệu.", { status: 401 });
 
   try {
-    const upstream = await fetch(`${getApiBaseUrl()}/api/Contracts/${tradeId}/${endpoints[kind]}`, {
-      headers: { Authorization: authorization },
+    const upstream = await fetch(`${getApiBaseUrl()}/api/Contracts/${tradeId}/${endpoints[kind]}?stream=true`, {
+      headers: {
+        Authorization: authorization,
+        "ngrok-skip-browser-warning": "true",
+      },
       cache: "no-store",
     });
     if (!upstream.ok) {
