@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
-import { ConfigProvider, Select } from "antd";
 import {
   Table as TableIcon,
   LayoutGrid,
@@ -45,9 +44,19 @@ import {
   formatPhoneNumber,
   FormatRhythmItemDto,
 } from "@/services/simService";
-import { getCarriers, SimCarrierDto } from "@/services/carrierService";
+import {
+  getCarriers,
+  getPrefixes,
+  PhonePrefixDto,
+  SimCarrierDto,
+} from "@/services/carrierService";
 import { getCategories, SimCategoryDto } from "@/services/categoryService";
 import { auctionService } from "@/services/auctionService";
+import {
+  detectCarrierAndPrefix,
+  normalizeVietnamPhoneInput,
+} from "@/utils/simCarrierAutoDetect";
+import addModalStyles from "./AddSimModal.module.css";
 import { authService } from "@/services/authService";
 
 interface OwnedSimsTabProps {
@@ -283,6 +292,7 @@ export default function OwnedSimsTab({
 
   // Master data
   const [carriersList, setCarriersList] = useState<SimCarrierDto[]>(DEFAULT_CARRIERS);
+  const [prefixesList, setPrefixesList] = useState<PhonePrefixDto[]>([]);
   const [formatRhythmsList, setFormatRhythmsList] = useState<FormatRhythmItemDto[]>([]);
   const [categoriesList, setCategoriesList] = useState<SimCategoryDto[]>([]);
 
@@ -291,6 +301,7 @@ export default function OwnedSimsTab({
   const [addSimStep, setAddSimStep] = useState<1 | 2>(1);
   const [newSimNumber, setNewSimNumber] = useState("");
   const [selectedCarrier, setSelectedCarrier] = useState<SimCarrierDto | null>(null);
+  const [isCarrierAutoDetected, setIsCarrierAutoDetected] = useState(false);
   const [newSimType, setNewSimType] = useState<"Trả trước" | "Trả sau">("Trả trước");
   const [selectedFormatRhythmId, setSelectedFormatRhythmId] = useState<string>("");
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
@@ -421,15 +432,25 @@ export default function OwnedSimsTab({
 
   useEffect(() => {
 
-    // Fetch live carriers
-    getCarriers()
-      .then((data) => {
-        if (data && data.length > 0) {
-          setCarriersList(data);
-          setSelectedCarrier(data[0]);
+    // Fetch live carriers & prefixes
+    Promise.all([getCarriers().catch(() => []), getPrefixes().catch(() => [])])
+      .then(([carriersData, prefixesData]) => {
+        if (prefixesData && prefixesData.length > 0) {
+          setPrefixesList(prefixesData);
+        }
+        if (carriersData && carriersData.length > 0) {
+          const enriched = carriersData.map((c) => ({
+            ...c,
+            prefixes:
+              c.prefixes && c.prefixes.length > 0
+                ? c.prefixes
+                : prefixesData.filter((p) => p.simCarrierId === c.id),
+          }));
+          setCarriersList(enriched);
+          setSelectedCarrier((prev) => prev ?? enriched[0]);
         }
       })
-      .catch(() => { });
+      .catch(() => {});
 
     // Fetch format rhythms
     getFormatRhythms()
@@ -450,23 +471,12 @@ export default function OwnedSimsTab({
   const handleSimNumberInput = (val: string) => {
     setNewSimNumber(val);
     if (addSimError) setAddSimError(null);
-    const clean = val.replace(/\D/g, "");
-    if (clean.length >= 3) {
-      const prefix3 = clean.substring(0, 3);
-      const matched = carriersList.find((c) => {
-        const cname = c.carrierName.toLowerCase();
-        if (c.prefixes?.some((p) => p.prefixValue === prefix3)) return true;
-        if (cname.includes("viettel") && ["086", "096", "097", "098", "032", "033", "034", "035", "036", "037", "038", "039"].includes(prefix3)) return true;
-        if (cname.includes("mobi") && ["089", "090", "093", "070", "079", "077", "076", "078"].includes(prefix3)) return true;
-        if (cname.includes("vina") && ["088", "091", "094", "083", "084", "085", "081", "082"].includes(prefix3)) return true;
-        if (cname.includes("vietnamobile") && ["092", "056", "058"].includes(prefix3)) return true;
-        if (cname.includes("wintel") && ["055"].includes(prefix3)) return true;
-        if (cname.includes("itelecom") && ["087"].includes(prefix3)) return true;
-        return false;
-      });
-      if (matched) {
-        setSelectedCarrier(matched);
-      }
+    const detected = detectCarrierAndPrefix(val, carriersList, prefixesList);
+    if (detected) {
+      setSelectedCarrier(detected.carrier);
+      setIsCarrierAutoDetected(true);
+    } else {
+      setIsCarrierAutoDetected(false);
     }
   };
 
@@ -485,6 +495,8 @@ export default function OwnedSimsTab({
   const handleOpenAddModal = () => {
     setIsAddModalOpen(true);
     setAddSimStep(1);
+    setNewSimNumber("");
+    setIsCarrierAutoDetected(false);
     setAddSimOtp("");
     setAddSimCooldown(0);
     setAddSimError(null);
@@ -494,6 +506,7 @@ export default function OwnedSimsTab({
   const handleCloseAddModal = () => {
     setIsAddModalOpen(false);
     setAddSimStep(1);
+    setIsCarrierAutoDetected(false);
     setAddSimOtp("");
     setAddSimCooldown(0);
     setAddSimError(null);
@@ -505,7 +518,7 @@ export default function OwnedSimsTab({
   // Bước 1: Gửi mã OTP xác thực qua SMS tới số SIM người dùng
   const handleSendAddSimOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const cleanNumber = newSimNumber.trim().replace(/\D/g, "");
+    const cleanNumber = normalizeVietnamPhoneInput(newSimNumber);
     if (!cleanNumber || cleanNumber.length !== 10 || !cleanNumber.startsWith("0")) {
       setAddSimError("Số SIM phải có đúng 10 chữ số và bắt đầu bằng 0.");
       return;
@@ -564,7 +577,7 @@ export default function OwnedSimsTab({
   // Bước 2: Xác thực mã OTP SMS và đối soát quyền sở hữu với Cổng viễn thông Nhà mạng
   const handleVerifyAndAddSim = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanNumber = newSimNumber.trim().replace(/\D/g, "");
+    const cleanNumber = normalizeVietnamPhoneInput(newSimNumber);
     const cleanOtp = addSimOtp.trim();
 
     if (!cleanOtp || cleanOtp.length < 4) {
@@ -1003,129 +1016,241 @@ export default function OwnedSimsTab({
       )}
 
       {isAddModalOpen && (
-        <div className="profile-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4">
-          <div ref={addSimDialogRef} role="dialog" aria-modal="true" aria-labelledby="add-sim-title"
-            className="profile-modal-panel relative flex max-h-[calc(100dvh-24px)] w-full max-w-[500px] flex-col border bg-white text-[#001743]">
-            <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
+        <div
+          className={addModalStyles.overlay}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !sendingOtp && !submittingSim) {
+              handleCloseAddModal();
+            }
+          }}
+        >
+          <div
+            ref={addSimDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-sim-title"
+            className={addModalStyles.dialog}
+          >
+            <header className={addModalStyles.header}>
               <div>
-                <h3 id="add-sim-title" className="text-lg font-semibold">Thêm SIM sở hữu</h3>
-                <p className="mt-1 text-[13px] text-slate-600">
-                  {addSimStep === 1 ? "Bước 1/2 · Thông tin SIM" : "Bước 2/2 · Xác thực OTP"}
-                </p>
+                <div className={addModalStyles.kicker}>Kho SIM cá nhân</div>
+                <h3 id="add-sim-title" className={addModalStyles.title}>
+                  Thêm SIM sở hữu
+                </h3>
+                <div className={addModalStyles.stepStrip}>
+                  <span
+                    className={`${addModalStyles.stepItem} ${
+                      addSimStep === 1
+                        ? addModalStyles.stepItemActive
+                        : addModalStyles.stepItemDone
+                    }`}
+                  >
+                    <span className={addModalStyles.stepBadge}>
+                      {addSimStep > 1 ? <Check size={12} /> : "1"}
+                    </span>
+                    Thông tin SIM
+                  </span>
+                  <span className={addModalStyles.stepSep} />
+                  <span
+                    className={`${addModalStyles.stepItem} ${
+                      addSimStep === 2 ? addModalStyles.stepItemActive : ""
+                    }`}
+                  >
+                    <span className={addModalStyles.stepBadge}>2</span>
+                    Xác thực OTP
+                  </span>
+                </div>
               </div>
-              <button type="button" aria-label="Đóng" onClick={handleCloseAddModal}
-                className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-slate-500 hover:bg-slate-100">
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={handleCloseAddModal}
+                className={addModalStyles.closeBtn}
+              >
                 <X size={18} />
               </button>
             </header>
-            <form onSubmit={addSimStep === 1 ? handleSendAddSimOtp : handleVerifyAndAddSim}
-              className="flex min-h-0 flex-col">
-              <div className="space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
+
+            <form
+              onSubmit={addSimStep === 1 ? handleSendAddSimOtp : handleVerifyAndAddSim}
+              className={addModalStyles.form}
+            >
+              <div className={addModalStyles.body}>
                 {addSimStep === 1 ? (
                   <>
                     {!isEkycVerified && (
-                      <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
-                        <p>Hoàn tất eKYC trước khi thêm SIM.</p>
-                        <button type="button" className="mt-1 cursor-pointer font-semibold underline underline-offset-2"
+                      <div className={addModalStyles.calloutWarn}>
+                        <span>Hoàn tất xác thực eKYC trước khi thêm SIM vào kho.</span>
+                        <button
+                          type="button"
+                          className={addModalStyles.calloutLink}
                           onClick={() => {
                             handleCloseAddModal();
                             onNavigateToEkyc();
-                          }}>
-                          Đi đến xác thực eKYC
+                          }}
+                        >
+                          Đi đến eKYC
                         </button>
                       </div>
                     )}
-                    <div>
-                      <label htmlFor="add-sim-number" className="mb-1.5 block text-sm font-medium">
-                        Số điện thoại SIM <span className="text-red-600">*</span>
+
+                    <div className={addModalStyles.field}>
+                      <label htmlFor="add-sim-number" className={addModalStyles.label}>
+                        Số điện thoại SIM <span className={addModalStyles.req}>*</span>
                       </label>
-                      <input id="add-sim-number" type="tel" placeholder="Ví dụ: 0912 345 678" required
-                        value={newSimNumber} onChange={(e) => handleSimNumberInput(e.target.value)}
-                        aria-invalid={Boolean(addSimError)} aria-describedby="add-sim-number-help"
-                        className="h-[42px] w-full rounded-md border border-slate-300 px-3 text-sm"
-                      />
-                      <p id="add-sim-number-help" role={addSimError ? "alert" : undefined}
-                        className={addSimError ? "mt-1.5 text-[13px] text-red-700" : "mt-1.5 text-[13px] text-slate-600"}>
-                        {addSimError || "Nhập 10 chữ số, bắt đầu bằng 0."}
-                      </p>
-                    </div>
-                    <div className="grid gap-4 min-[520px]:grid-cols-2">
-                      <div className="min-w-0">
-                        <label htmlFor="add-sim-carrier" className="mb-1.5 block text-sm font-medium">
-                          Nhà mạng <span className="text-red-600">*</span>
-                        </label>
-                        <ConfigProvider theme={{ token: { fontFamily: "inherit", colorPrimary: "#001743", colorText: "#001743", colorBorder: "#cbd5e1", controlHeight: 42, borderRadius: 6 } }}>
-                          <Select<string>
-                            id="add-sim-carrier"
-                            aria-required="true"
-                            className="w-full"
-                            value={(selectedCarrier || carriersList[0])?.id}
-                            options={carriersList.map((carrier) => ({
-                              value: carrier.id,
-                              label: (
-                                <span className="flex min-w-0 items-center gap-2">
-                                  <CarrierSquareLogo key={carrier.id} name={carrier.carrierName} logo={carrier.logoImg} size={24} />
-                                  <span className="truncate" title={carrier.carrierName}>{carrier.carrierName}</span>
-                                </span>
-                              ),
-                            }))}
-                            onChange={(id) => {
-                              const carrier = carriersList.find((item) => item.id === id);
-                              if (carrier) setSelectedCarrier(carrier);
-                            }}
-                            // Mount beside the scrollable form so its overflow cannot clip the menu.
-                            getPopupContainer={() => addSimDialogRef.current ?? document.body}
-                            placeholder="Chọn nhà mạng"
-                            listHeight={200}
-                            virtual={false}
-                          />
-                        </ConfigProvider>
+                      <div
+                        className={`${addModalStyles.phoneBox} ${
+                          addSimError ? addModalStyles.phoneBoxError : ""
+                        }`}
+                      >
+                        <input
+                          id="add-sim-number"
+                          type="tel"
+                          placeholder="Ví dụ: 0912 345 678"
+                          required
+                          value={newSimNumber}
+                          onChange={(e) => handleSimNumberInput(e.target.value)}
+                          aria-invalid={Boolean(addSimError)}
+                          aria-describedby={addSimError ? "add-sim-number-error" : undefined}
+                          className={addModalStyles.phoneInput}
+                        />
+                        {isCarrierAutoDetected && selectedCarrier && (
+                          <span className={addModalStyles.carrierPill}>
+                            <span
+                              className={addModalStyles.carrierBar}
+                              style={{ backgroundColor: getCarrierColor(selectedCarrier.carrierName) }}
+                            />
+                            {selectedCarrier.carrierName}
+                          </span>
+                        )}
                       </div>
-                      <div className="min-w-0">
-                        <label htmlFor="add-sim-type" className="mb-1.5 block text-sm font-medium">
-                          Loại thuê bao <span className="text-red-600">*</span>
+                      {addSimError && (
+                        <p id="add-sim-number-error" role="alert" className={addModalStyles.errorText}>
+                          {addSimError}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className={addModalStyles.grid2}>
+                      <div className={addModalStyles.field}>
+                        <label htmlFor="add-sim-carrier" className={addModalStyles.label}>
+                          Nhà mạng <span className={addModalStyles.req}>*</span>
                         </label>
-                        <select id="add-sim-type" value={newSimType}
-                          onChange={(e) => setNewSimType(e.target.value === "Trả sau" ? "Trả sau" : "Trả trước")}
-                          className="h-[42px] w-full rounded-md border border-slate-300 bg-white px-3 text-sm">
-                          <option value="Trả trước">Trả trước</option>
-                          <option value="Trả sau">Trả sau</option>
+                        <select
+                          id="add-sim-carrier"
+                          aria-required="true"
+                          value={(selectedCarrier || carriersList[0])?.id || ""}
+                          onChange={(e) => {
+                            const carrier = carriersList.find((item) => item.id === e.target.value);
+                            if (carrier) {
+                              setSelectedCarrier(carrier);
+                              setIsCarrierAutoDetected(false);
+                            }
+                          }}
+                          className={`${addModalStyles.selectBox} ${
+                            isCarrierAutoDetected ? addModalStyles.selectBoxMatched : ""
+                          }`}
+                        >
+                          {carriersList.map((carrier) => (
+                            <option key={carrier.id} value={carrier.id}>
+                              {carrier.carrierName}
+                            </option>
+                          ))}
                         </select>
+                      </div>
+
+                      <div className={addModalStyles.field}>
+                        <span className={addModalStyles.label}>Loại thuê bao</span>
+                        <div className={addModalStyles.typeToggle} role="group" aria-label="Loại thuê bao">
+                          <button
+                            type="button"
+                            onClick={() => setNewSimType("Trả trước")}
+                            className={`${addModalStyles.typeToggleBtn} ${
+                              newSimType === "Trả trước" ? addModalStyles.typeToggleBtnActive : ""
+                            }`}
+                          >
+                            Trả trước
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setNewSimType("Trả sau")}
+                            className={`${addModalStyles.typeToggleBtn} ${
+                              newSimType === "Trả sau" ? addModalStyles.typeToggleBtnActive : ""
+                            }`}
+                          >
+                            Trả sau
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </>
                 ) : (
                   <>
-                    <div className="text-sm">
-                      <p>Mã xác thực đã được gửi đến <strong>{formatPhoneNumber(newSimNumber)}</strong>.</p>
-                      <p className="mt-1 text-[13px] text-slate-600">
-                        {(selectedCarrier || carriersList[0])?.carrierName} · {newSimType}
-                      </p>
+                    <div className={addModalStyles.simSummary}>
+                      <div>
+                        <div className={addModalStyles.simSummaryPhone}>
+                          {formatPhoneNumber(normalizeVietnamPhoneInput(newSimNumber))}
+                        </div>
+                        <div className={addModalStyles.simSummaryMeta}>
+                          {(selectedCarrier || carriersList[0])?.carrierName} · {newSimType}
+                        </div>
+                      </div>
+                      <span className={addModalStyles.carrierPill}>
+                        <span
+                          className={addModalStyles.carrierBar}
+                          style={{
+                            backgroundColor: getCarrierColor(
+                              (selectedCarrier || carriersList[0])?.carrierName || ""
+                            ),
+                          }}
+                        />
+                        Đang chờ OTP
+                      </span>
                     </div>
-                    <div>
-                      <label htmlFor="add-sim-otp" className="mb-1.5 block text-sm font-medium">
-                        Mã OTP <span className="text-red-600">*</span>
+
+                    <div className={addModalStyles.field}>
+                      <label htmlFor="add-sim-otp" className={addModalStyles.label}>
+                        Mã xác thực OTP 6 chữ số <span className={addModalStyles.req}>*</span>
                       </label>
-                      <input id="add-sim-otp" type="text" inputMode="numeric" autoComplete="one-time-code"
-                        maxLength={6} value={addSimOtp} autoFocus placeholder="Nhập mã 6 chữ số"
+                      <input
+                        id="add-sim-otp"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        value={addSimOtp}
+                        autoFocus
+                        placeholder="• • • • • •"
                         onChange={(e) => {
                           setAddSimOtp(e.target.value.replace(/\D/g, ""));
                           setAddSimOtpError(null);
                         }}
                         aria-invalid={Boolean(addSimOtpError)}
                         aria-describedby={addSimOtpError ? "add-sim-otp-error" : undefined}
-                        className="h-[42px] w-full rounded-md border border-slate-300 px-3 text-sm tabular-nums"
+                        className={`${addModalStyles.otpInput} ${
+                          addSimOtpError ? addModalStyles.otpInputError : ""
+                        }`}
                       />
                       {addSimOtpError && (
-                        <p id="add-sim-otp-error" role="alert" className="mt-1.5 text-[13px] text-red-700">{addSimOtpError}</p>
+                        <p id="add-sim-otp-error" role="alert" className={addModalStyles.errorText}>
+                          {addSimOtpError}
+                        </p>
                       )}
-                      <div className="mt-2 text-[13px] text-slate-600">
+                      <div className={addModalStyles.fieldHead} style={{ marginTop: 2 }}>
+                        <span className={addModalStyles.helpText}>
+                          Mã xác thực đã gửi về số điện thoại bạn đăng ký.
+                        </span>
                         {addSimCooldown > 0 ? (
-                          <span>Gửi lại sau {addSimCooldown} giây</span>
+                          <span className={addModalStyles.helpText}>
+                            Gửi lại sau {addSimCooldown}s
+                          </span>
                         ) : (
-                          <button type="button" onClick={() => handleSendAddSimOtp()}
+                          <button
+                            type="button"
+                            onClick={() => handleSendAddSimOtp()}
                             disabled={sendingOtp || submittingSim}
-                            className="cursor-pointer font-semibold text-[#001743] underline underline-offset-2 disabled:opacity-50">
+                            className={addModalStyles.resendBtn}
+                          >
                             {sendingOtp ? "Đang gửi mã…" : "Gửi lại mã OTP"}
                           </button>
                         )}
@@ -1134,8 +1259,11 @@ export default function OwnedSimsTab({
                   </>
                 )}
               </div>
-              <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 px-5 py-3.5 sm:px-6">
-                <button type="button" disabled={sendingOtp || submittingSim}
+
+              <footer className={addModalStyles.footer}>
+                <button
+                  type="button"
+                  disabled={sendingOtp || submittingSim}
                   onClick={() => {
                     if (addSimStep === 1) {
                       handleCloseAddModal();
@@ -1144,17 +1272,26 @@ export default function OwnedSimsTab({
                       setAddSimStep(1);
                     }
                   }}
-                  className="min-h-10 cursor-pointer rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">
+                  className={addModalStyles.btnGhost}
+                >
                   {addSimStep === 1 ? "Hủy" : "Quay lại"}
                 </button>
-                <button type="submit"
-                  disabled={addSimStep === 1
-                    ? sendingOtp || !isEkycVerified || !newSimNumber.trim()
-                    : submittingSim || addSimOtp.length < 4}
-                  className="min-h-10 cursor-pointer rounded-full bg-[#001743] px-4 text-sm font-semibold text-white hover:bg-[#00266B] disabled:cursor-not-allowed disabled:opacity-50">
+                <button
+                  type="submit"
+                  disabled={
+                    addSimStep === 1
+                      ? sendingOtp || !isEkycVerified || !newSimNumber.trim()
+                      : submittingSim || addSimOtp.length < 4
+                  }
+                  className={addModalStyles.btnPrimary}
+                >
                   {addSimStep === 1
-                    ? sendingOtp ? "Đang gửi mã…" : "Gửi mã OTP"
-                    : submittingSim ? "Đang xác thực…" : "Xác thực SIM"}
+                    ? sendingOtp
+                      ? "Đang gửi mã…"
+                      : "Gửi mã OTP"
+                    : submittingSim
+                      ? "Đang xác thực…"
+                      : "Xác thực SIM"}
                 </button>
               </footer>
             </form>

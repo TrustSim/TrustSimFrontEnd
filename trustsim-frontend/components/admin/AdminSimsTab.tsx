@@ -45,8 +45,18 @@ import {
   type SimStatus,
   type FormatRhythmItemDto,
 } from "@/services/simService";
-import { getCarriers, type SimCarrierDto, type PhonePrefixDto } from "@/services/carrierService";
+import {
+  getCarriers,
+  getPrefixes,
+  type SimCarrierDto,
+  type PhonePrefixDto,
+} from "@/services/carrierService";
 import { getCategories, type SimCategoryDto } from "@/services/categoryService";
+import {
+  detectCarrierAndPrefix,
+  normalizeVietnamPhoneInput,
+} from "@/utils/simCarrierAutoDetect";
+import addModalStyles from "@/components/profile/AddSimModal.module.css";
 import { AdminDataTable, AdminIconButton, AdminPageHeader } from "@/components/admin/AdminDataPrimitives";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 import {
@@ -87,6 +97,7 @@ export function AdminSimsTab() {
 
   // Master Data
   const [carriers, setCarriers] = useState<SimCarrierDto[]>([]);
+  const [allPrefixes, setAllPrefixes] = useState<PhonePrefixDto[]>([]);
   const [categories, setCategories] = useState<SimCategoryDto[]>([]);
   const [rhythms, setRhythms] = useState<FormatRhythmItemDto[]>([]);
 
@@ -127,6 +138,8 @@ export function AdminSimsTab() {
   const [formPrefixId, setFormPrefixId] = useState("");
   const [formRhythmId, setFormRhythmId] = useState("");
   const [formCategoryIds, setFormCategoryIds] = useState<string[]>([]);
+  const [formCategorySearch, setFormCategorySearch] = useState("");
+  const [isFormCarrierAutoDetected, setIsFormCarrierAutoDetected] = useState(false);
   const [formStatus, setFormStatus] = useState<SimStatus>("AVAILABLE");
   const [submitting, setSubmitting] = useState(false);
 
@@ -135,16 +148,25 @@ export function AdminSimsTab() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Load Master Data (Carriers, Categories, Rhythms)
+  // Load Master Data (Carriers, Prefixes, Categories, Rhythms)
   useEffect(() => {
     async function loadMasterData() {
       try {
-        const [cList, catList, rList] = await Promise.all([
+        const [cList, pList, catList, rList] = await Promise.all([
           getCarriers(),
+          getPrefixes().catch(() => []),
           getCategories(),
           getFormatRhythms(),
         ]);
-        setCarriers(cList);
+        const enrichedCarriers = cList.map((c) => ({
+          ...c,
+          prefixes:
+            c.prefixes && c.prefixes.length > 0
+              ? c.prefixes
+              : pList.filter((p) => p.simCarrierId === c.id),
+        }));
+        setCarriers(enrichedCarriers);
+        setAllPrefixes(pList);
         setCategories(catList);
         setRhythms(rList);
       } catch (err) {
@@ -311,14 +333,32 @@ export function AdminSimsTab() {
     setFormPrefixId(carriers[0]?.prefixes?.[0]?.id || "");
     setFormRhythmId(rhythms[0]?.id || "");
     setFormCategoryIds([]);
+    setFormCategorySearch("");
+    setIsFormCarrierAutoDetected(false);
     setFormStatus("AVAILABLE");
     setCreateModalOpen(true);
+  };
+
+  const handleFormPhoneChange = (val: string) => {
+    setFormPhone(val);
+    const detected = detectCarrierAndPrefix(val, carriers, allPrefixes);
+    if (detected) {
+      setFormCarrierId(detected.carrier.id);
+      if (detected.prefix?.id) {
+        setFormPrefixId(detected.prefix.id);
+      } else if (detected.carrier.prefixes && detected.carrier.prefixes.length > 0) {
+        setFormPrefixId(detected.carrier.prefixes[0].id);
+      }
+      setIsFormCarrierAutoDetected(true);
+    } else {
+      setIsFormCarrierAutoDetected(false);
+    }
   };
 
   // Handle Create SIM Submit
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanPhone = formPhone.replace(/\D/g, "");
+    const cleanPhone = normalizeVietnamPhoneInput(formPhone);
     if (cleanPhone.length < 9 || cleanPhone.length > 11) {
       showToast("Số điện thoại phải chứa từ 9 đến 11 chữ số.", "error");
       return;
@@ -1085,142 +1125,218 @@ export function AdminSimsTab() {
         </DrawerFooter>
       </RightDrawer>
 
-      {/* 6. Modal: Thêm SIM mới */}
+      {/* 6. Modal: Thêm SIM mới (Soft-Cloud Navy) */}
       {createModalOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 backdrop-blur-xs px-4 animate-fade-in">
-          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl p-6 w-full max-w-md animate-fade-up">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2 text-[#001743]">
-                <Smartphone size={20} />
-                <h3 className="text-base font-bold">Thêm SIM Mới Vào Kho</h3>
+        <div
+          className={addModalStyles.overlay}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !submitting) {
+              setCreateModalOpen(false);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-create-sim-title"
+            className={`${addModalStyles.dialog} ${addModalStyles.dialogWide}`}
+          >
+            <header className={addModalStyles.header}>
+              <div>
+                <div className={addModalStyles.kicker}>Quản trị kho SIM</div>
+                <h3 id="admin-create-sim-title" className={addModalStyles.title}>
+                  Thêm SIM mới vào kho
+                </h3>
               </div>
               <button
+                type="button"
+                aria-label="Đóng"
                 onClick={() => setCreateModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                className={addModalStyles.closeBtn}
               >
                 <X size={18} />
               </button>
-            </div>
+            </header>
 
-            <form onSubmit={handleCreateSubmit} className="space-y-4 pt-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Số điện thoại SIM <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formPhone}
-                  onChange={(e) => setFormPhone(e.target.value)}
-                  placeholder="Ví dụ: 0988888888"
-                  className="w-full text-sm font-mono font-bold p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-[#001743] focus:outline-none"
-                />
-                <span className="text-[11px] text-slate-400 mt-1 block">
-                  Nhập đủ 10 chữ số định dạng viễn thông Việt Nam.
-                </span>
-              </div>
+            <form onSubmit={handleCreateSubmit} className={addModalStyles.form}>
+              <div className={addModalStyles.body}>
+                <div className={addModalStyles.field}>
+                  <label htmlFor="admin-add-sim-phone" className={addModalStyles.label}>
+                    Số điện thoại SIM <span className={addModalStyles.req}>*</span>
+                  </label>
+                  <div className={addModalStyles.phoneBox}>
+                    <input
+                      id="admin-add-sim-phone"
+                      type="tel"
+                      required
+                      value={formPhone}
+                      onChange={(e) => handleFormPhoneChange(e.target.value)}
+                      placeholder="Ví dụ: 0988 888 888"
+                      className={addModalStyles.phoneInput}
+                    />
+                    {isFormCarrierAutoDetected && (() => {
+                      const activeCarrier = carriers.find((c) => c.id === formCarrierId);
+                      const activePrefix = availablePrefixes.find((p) => p.id === formPrefixId);
+                      if (!activeCarrier) return null;
+                      return (
+                        <span className={addModalStyles.carrierPill}>
+                          <span
+                            className={addModalStyles.carrierBar}
+                            style={{ backgroundColor: getCarrierColor(activeCarrier.carrierName) }}
+                          />
+                          {activeCarrier.carrierName}
+                          {activePrefix ? ` · ${activePrefix.prefixValue}` : ""}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Nhà mạng <span className="text-rose-500">*</span>
+                <div className={addModalStyles.grid2}>
+                  <div className={addModalStyles.field}>
+                    <label htmlFor="admin-add-sim-carrier" className={addModalStyles.label}>
+                      Nhà mạng <span className={addModalStyles.req}>*</span>
+                    </label>
+                    <select
+                      id="admin-add-sim-carrier"
+                      value={formCarrierId}
+                      onChange={(e) => {
+                        setFormCarrierId(e.target.value);
+                        const found = carriers.find((c) => c.id === e.target.value);
+                        setFormPrefixId(found?.prefixes?.[0]?.id || "");
+                        setIsFormCarrierAutoDetected(false);
+                      }}
+                      className={`${addModalStyles.selectBox} ${
+                        isFormCarrierAutoDetected ? addModalStyles.selectBoxMatched : ""
+                      }`}
+                    >
+                      {carriers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.carrierName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className={addModalStyles.field}>
+                    <label htmlFor="admin-add-sim-prefix" className={addModalStyles.label}>
+                      Đầu số định tuyến <span className={addModalStyles.req}>*</span>
+                    </label>
+                    <select
+                      id="admin-add-sim-prefix"
+                      value={formPrefixId}
+                      onChange={(e) => setFormPrefixId(e.target.value)}
+                      className={`${addModalStyles.selectBox} ${
+                        isFormCarrierAutoDetected ? addModalStyles.selectBoxMatched : ""
+                      }`}
+                    >
+                      {availablePrefixes.length === 0 && (
+                        <option value="">Chọn đầu số</option>
+                      )}
+                      {availablePrefixes.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.prefixValue}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className={addModalStyles.field}>
+                  <label htmlFor="admin-add-sim-rhythm" className={addModalStyles.label}>
+                    Kiểu định dạng nhịp
                   </label>
                   <select
-                    value={formCarrierId}
-                    onChange={(e) => {
-                      setFormCarrierId(e.target.value);
-                      const found = carriers.find((c) => c.id === e.target.value);
-                      setFormPrefixId(found?.prefixes?.[0]?.id || "");
-                    }}
-                    className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-[#001743] focus:outline-none"
+                    id="admin-add-sim-rhythm"
+                    value={formRhythmId}
+                    onChange={(e) => setFormRhythmId(e.target.value)}
+                    className={addModalStyles.selectBox}
                   >
-                    {carriers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.carrierName}
+                    <option value="">Mặc định hệ thống</option>
+                    {rhythms.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.formatRhythmName}
                       </option>
                     ))}
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Đầu số <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={formPrefixId}
-                    onChange={(e) => setFormPrefixId(e.target.value)}
-                    className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-[#001743] focus:outline-none"
-                  >
-                    {availablePrefixes.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.prefixValue}
-                      </option>
-                    ))}
-                  </select>
+                <div className={addModalStyles.field}>
+                  <div className={addModalStyles.fieldHead}>
+                    <span className={addModalStyles.label}>Phân loại thế số</span>
+                    <span className={addModalStyles.helpText}>
+                      Đã chọn {formCategoryIds.length} danh mục
+                    </span>
+                  </div>
+                  <div className={addModalStyles.catBox}>
+                    <div className={addModalStyles.catHead}>
+                      <input
+                        type="text"
+                        placeholder="Tìm nhanh danh mục SIM..."
+                        value={formCategorySearch}
+                        onChange={(e) => setFormCategorySearch(e.target.value)}
+                        className={addModalStyles.catSearch}
+                      />
+                      {formCategoryIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setFormCategoryIds([])}
+                          className={addModalStyles.resendBtn}
+                        >
+                          Bỏ chọn
+                        </button>
+                      )}
+                    </div>
+                    <div className={addModalStyles.catList}>
+                      {categories
+                        .filter((cat) =>
+                          cat.categoryName
+                            .toLowerCase()
+                            .includes(formCategorySearch.trim().toLowerCase())
+                        )
+                        .map((cat) => {
+                          const checked = formCategoryIds.includes(cat.id);
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => handleToggleCategory(cat.id)}
+                              className={`${addModalStyles.catChip} ${
+                                checked ? addModalStyles.catChipSelected : ""
+                              }`}
+                            >
+                              {checked ? "✓ " : ""}
+                              {cat.categoryName}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Kiểu định dạng nhịp</label>
-                <select
-                  value={formRhythmId}
-                  onChange={(e) => setFormRhythmId(e.target.value)}
-                  className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-[#001743] focus:outline-none"
-                >
-                  <option value="">Mặc định hệ thống</option>
-                  {rhythms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.formatRhythmName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Phân loại thế số</label>
-                <div className="grid grid-cols-2 gap-2 max-h-36 overflow-y-auto p-1">
-                  {categories.map((cat) => {
-                    const checked = formCategoryIds.includes(cat.id);
-                    return (
-                      <label
-                        key={cat.id}
-                        className={`flex items-center gap-2 p-1.5 rounded border text-xs cursor-pointer ${
-                          checked
-                            ? "bg-blue-50 border-[#001743] text-[#001743] font-semibold"
-                            : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => handleToggleCategory(cat.id)}
-                          className="rounded border-slate-300 text-[#001743] focus:ring-0"
-                        />
-                        <span className="truncate">{cat.categoryName}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <footer className={addModalStyles.footer}>
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(false)}
                   disabled={submitting}
-                  className="px-4 py-2 border border-slate-200 text-xs font-semibold text-slate-600 rounded-lg hover:bg-slate-50 transition-colors"
+                  className={addModalStyles.btnGhost}
                 >
                   Hủy bỏ
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#001743] hover:bg-[#00266B] text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+                  className={addModalStyles.btnPrimary}
                 >
-                  {submitting ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                  {submitting ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Check size={15} />
+                  )}
                   <span>Tạo SIM mới</span>
                 </button>
-              </div>
+              </footer>
             </form>
           </div>
         </div>
